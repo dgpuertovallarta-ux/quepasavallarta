@@ -31,6 +31,11 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+try:  # líneas y puntos suavizados (2026-12-19); sin cairo se usa el dibujo de Pillow
+    import cairocffi as cairo
+except Exception:  # pragma: no cover
+    cairo = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 HV = os.path.join(HERE, "..", "hurricane-video")
 sys.path.insert(0, HV)
@@ -391,6 +396,118 @@ def trazo(d, pts, color, avance=1.0, ancho=16):
     d.line(tramo, fill=color + (255,), width=ancho, joint="curve")
 
 
+# ------------------------------------------------------------------ líneas suaves (cairo)
+
+def suavizar(pts, vueltas: int = 3):
+    """Curva Chaikin: quita los picos del trazo de TomTom (se veía quebrado)."""
+    pts = [p for i, p in enumerate(pts) if i == 0 or math.dist(p, pts[i - 1]) > 1.5]
+    for _ in range(vueltas):
+        if len(pts) < 3:
+            break
+        out = [pts[0]]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            out += [(0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1), (0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1)]
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def recorte(pts, avance: float):
+    """Primer tramo de la línea según el largo (para que se 'dibuje' de forma pareja)."""
+    if avance >= 1 or len(pts) < 2:
+        return pts
+    largos = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    meta, acc = sum(largos) * max(0.0, avance), 0.0
+    out = [pts[0]]
+    for (a, b), l in zip(zip(pts, pts[1:]), largos):
+        if acc + l >= meta:
+            k = (meta - acc) / l if l else 0
+            out.append((a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k))
+            return out
+        out.append(b)
+        acc += l
+    return out
+
+
+def capa_vial(lineas, puntos, t: float) -> Image.Image | None:
+    """Capa RGBA con los tramos (brillo, borde blanco, color y flujo animado) y los puntos."""
+    if cairo is None:
+        return None
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+    c = cairo.Context(surf)
+    c.set_line_cap(cairo.LINE_CAP_ROUND)
+    c.set_line_join(cairo.LINE_JOIN_ROUND)
+    rgb = lambda col: tuple(v / 255 for v in col)  # noqa: E731
+    for pts, col, ancho, avance in lineas:
+        q = recorte(suavizar(pts), avance)
+        if len(q) < 2:
+            continue
+        def camino():
+            c.move_to(*q[0])
+            for x, y in q[1:]:
+                c.line_to(x, y)
+        r, g, b = rgb(col)
+        for w, a in ((ancho * 3.4, 0.16), (ancho * 2.2, 0.26)):  # brillo
+            camino(); c.set_source_rgba(r, g, b, a); c.set_line_width(w); c.stroke()
+        camino(); c.set_source_rgba(0.03, 0.06, 0.15, 0.55); c.set_line_width(ancho + 16); c.stroke()  # sombra
+        camino(); c.set_source_rgba(1, 1, 1, 1); c.set_line_width(ancho + 9); c.stroke()  # borde blanco
+        camino(); c.set_source_rgba(r, g, b, 1); c.set_line_width(ancho); c.stroke()
+        # flujo: rayitas que avanzan en el sentido del tráfico
+        camino(); c.set_dash([ancho * 0.8, ancho * 1.9], -t * 140); c.set_source_rgba(1, 1, 1, 0.55)
+        c.set_line_width(max(3, ancho * 0.32)); c.stroke(); c.set_dash([])
+    for x, y, col, radio, pulso in puntos:
+        r, g, b = rgb(col)
+        if pulso:
+            rr = radio + 46 * pulso
+            c.arc(x, y, rr, 0, 2 * math.pi); c.set_source_rgba(r, g, b, 0.85 * (1 - pulso)); c.set_line_width(6); c.stroke()
+        c.arc(x, y + 4, radio + 4, 0, 2 * math.pi); c.set_source_rgba(0, 0, 0, 0.35); c.fill()
+        c.arc(x, y, radio, 0, 2 * math.pi); c.set_source_rgba(r, g, b, 1); c.fill_preserve()
+        c.set_source_rgba(1, 1, 1, 1); c.set_line_width(5); c.stroke()
+    surf.flush()
+    return Image.frombuffer("RGBA", (W, H), bytes(surf.get_data()), "raw", "BGRa", 0, 1)
+
+
+def componer(img: Image.Image, lineas, puntos, t: float):
+    """Pone la capa vial sobre el mapa; sin cairo usa el dibujo anterior de Pillow."""
+    capa = capa_vial(lineas, puntos, t)
+    img = img.convert("RGBA")
+    if capa is not None:
+        img.alpha_composite(capa)
+        return img, ImageDraw.Draw(img, "RGBA")
+    d = ImageDraw.Draw(img, "RGBA")
+    for pts, col, ancho, avance in lineas:
+        trazo(d, pts, col, avance, ancho)
+    for x, y, col, radio, pulso in puntos:
+        pin(d, x, y, col, radio, pulso)
+    return img, d
+
+
+def numero(d, x, y, n: str, radio: int):
+    f = font(F_BLACK, int(radio * 1.3))
+    w = d.textlength(n, font=f)
+    d.text((x - w / 2, y - radio * 0.78), n, font=f, fill=WHITE)
+
+
+def rotulo(d, x, y, n: str, calle: str, extra: str, col):
+    """Rótulo junto al punto: [1] MEDINA ASCENCIO  +12 MIN (se entiende sin oír la voz)."""
+    f1, f2 = font(F_BLACK, 44), font(F_BLACK, 40)
+    calle = calle.upper()
+    if d.textlength(calle, font=f1) > 560:  # corta en palabra completa
+        ws = calle.split()
+        while len(ws) > 1 and d.textlength(" ".join(ws), font=f1) > 560:
+            ws.pop()
+        calle = " ".join(ws)
+    w = 30 + d.textlength(calle, font=f1) + (20 + d.textlength(extra, font=f2) if extra else 0) + 26
+    bx = x + 44 if x + 44 + w < W - 30 else x - 44 - w
+    bx = max(30, bx)
+    by = y - 36
+    d.rounded_rectangle((bx, by, bx + w, by + 72), 10, fill=NAVY + (235,))
+    d.rectangle((bx, by, bx + 10, by + 72), fill=col)
+    d.text((bx + 30, by + 12), calle, font=f1, fill=WHITE)
+    if extra:
+        d.text((bx + 30 + d.textlength(calle, font=f1) + 20, by + 15), extra, font=f2, fill=col if col != RED else YELLOW)
+
+
 class Render:
     def __init__(self, p: dict, scenes: list[Scene]):
         self.p = p
@@ -473,29 +590,37 @@ class Render:
             y = titular(d, 64, y, [("ASÍ VA EL", WHITE), ("TRÁFICO", YELLOW)], font(F_BLACK, 190))
             d.text((70, y + 20), f"en Vallarta a las {s.data['hora']}", font=font(F_BLACK, 70), fill=WHITE)
         elif s.kind == "mapa":
-            img, conv = self._general(1.0 - 0.15 * u)
-            d = ImageDraw.Draw(img, "RGBA")
+            img, conv = self._general(1.0 - 0.15 * u, 0.32)
+            lineas, puntos, nums = [], [], []
             for q in self.p.get("puntos", [])[:10]:
                 x, y = conv(q["lat"], q["lon"])
                 if 0 < x < W and 0 < y < H:
-                    pin(d, x, y, TIPO.get(q["tipo"], ("", YELLOW))[1], 12)
+                    puntos.append((x, y, TIPO.get(q["tipo"], ("", YELLOW))[1], 11, 0))
             for k, f in enumerate(s.data["focos"]):
                 if f.get("linea"):
-                    trazo(d, [conv(a, b) for a, b in f["linea"]], color_foco(f), min(1, u * 2.2), 12)
+                    lineas.append(([conv(a, b) for a, b in f["linea"]], color_foco(f), 14, min(1, u * 2.2)))
                 x, y = conv(f["lat"], f["lon"])
-                pin(d, x, y, color_foco(f), 30, (t * 0.8) % 1, str(k + 1))
+                puntos.append((x, y, color_foco(f), 30, (t * 0.8) % 1))
+                nums.append((x, y, k + 1, f))
+            img, d = componer(img, lineas, puntos, t)
+            for x, y, n, f in nums:
+                numero(d, x, y, str(n), 30)
+                if u > 0.25:
+                    extra = f"+{f['retrasoMin']} MIN" if f.get("retrasoMin", 0) >= 1 else etiqueta_foco(f)
+                    rotulo(d, x, y, str(n), f["calle"], extra, color_foco(f))
             d.rectangle((0, 110, W, 330), fill=NAVY + (215,))
             etiqueta_roja(d, 56, 140, "EN VIVO", self.f_tag)
             titular(d, 56, 226, [("DONDE HAY MÁS", WHITE), ("TRÁFICO", YELLOW)] if s.data["focos"] else [("TRÁFICO AHORA EN", WHITE), ("VALLARTA", YELLOW)], font(F_BLACK, 86))
             self._leyenda(d)
         elif s.kind == "foco":
             f = s.data["f"]
-            img, conv = self._zoom(f, 1.08 - 0.12 * u, 0.1)
-            d = ImageDraw.Draw(img, "RGBA")
-            if f.get("linea"):
-                trazo(d, [conv(a, b) for a, b in f["linea"]], color_foco(f), min(1, 0.15 + u * 1.8), 18)
+            img, conv = self._zoom(f, 1.08 - 0.12 * u, 0.28)
             x, y = conv(f["lat"], f["lon"])
-            pin(d, x, y, color_foco(f), 30, (t * 0.9) % 1, str(s.data["n"]))
+            lineas = [([conv(a, b) for a, b in f["linea"]], color_foco(f), 20, min(1, 0.15 + u * 1.8))] if f.get("linea") else []
+            img, d = componer(img, lineas, [(x, y, color_foco(f), 32, (t * 0.9) % 1)], t)
+            numero(d, x, y, str(s.data["n"]), 32)
+            total_focos = sum(1 for z in self.scenes if z.kind == "foco")
+            etiqueta_roja(d, 56, 90, f"TRÁFICO EN VIVO · {s.data['n']} DE {total_focos}", self.f_tag)
             self.tarjeta(d, f)
         elif s.kind == "fluido":
             img, _ = self._general(0.82, 0.6)
@@ -510,13 +635,14 @@ class Render:
         elif s.kind in ("urg_intro", "urg_mapa", "urg_consejo"):
             uu = s.data["u"]
             esc = {"urg_intro": 1.3, "urg_mapa": 1.05 - 0.15 * u, "urg_consejo": 0.9}[s.kind]
-            img, conv = self._zoom(uu, esc, 0.5 if s.kind == "urg_intro" else 0.05, 0.5 if s.kind == "urg_intro" else 0.38)
-            d = ImageDraw.Draw(img, "RGBA")
+            img, conv = self._zoom(uu, esc, 0.5 if s.kind == "urg_intro" else 0.25, 0.5 if s.kind == "urg_intro" else 0.38)
             if s.kind != "urg_intro":
-                if uu.get("linea"):
-                    trazo(d, [conv(a, b) for a, b in uu["linea"]], RED, 1.0, 18)
                 x, y = conv(uu["lat"], uu["lon"])
-                pin(d, x, y, RED, 32, (t * 1.2) % 1)
+                lineas = [([conv(a, b) for a, b in uu["linea"]], RED, 20, 1.0)] if uu.get("linea") else []
+                img, d = componer(img, lineas, [(x, y, RED, 32, (t * 1.2) % 1)], t)
+                etiqueta_roja(d, 56, 90, "ÚLTIMA HORA · TRÁFICO", self.f_tag)
+            else:
+                d = ImageDraw.Draw(img, "RGBA")
             if s.kind == "urg_intro":
                 parpadeo = int(t * 3) % 2 == 0
                 d.rectangle((0, 520, W, 760), fill=(RED if parpadeo else (170, 20, 35)) + (240,))
@@ -549,7 +675,7 @@ class Render:
         y = H - ALTO_BARRA - 120
         d.rounded_rectangle((40, y - 20, W - 40, y + 80), 18, fill=NAVY + (215,))
         x = 70
-        for txt, col in (("Fluido", GREEN), ("Lento", ORANGE), ("Pesado", RED), ("Accidente", RED)):
+        for txt, col in (("Fluido", GREEN), ("Lento", ORANGE), ("Cargado", RED), ("Accidente", RED)):
             if txt == "Accidente":
                 d.ellipse((x + 8, y + 8, x + 40, y + 40), fill=col, outline=WHITE, width=3)
             else:

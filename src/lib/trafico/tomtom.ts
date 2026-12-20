@@ -40,7 +40,7 @@ type TomTomRuta = {
 };
 
 /** Reduce una línea a máx. n puntos (para mandarla al video sin pesar de más). */
-export function adelgazar(pts: [number, number][], n = 40): [number, number][] {
+export function adelgazar(pts: [number, number][], n = 90): [number, number][] {
   if (pts.length <= n) return pts;
   const paso = (pts.length - 1) / (n - 1);
   return Array.from({ length: n }, (_, k) => pts[Math.round(k * paso)]);
