@@ -90,7 +90,7 @@ export async function titularPortada(titulo: string, resumen = ""): Promise<Titu
           contents: `TITULAR: ${titulo}\nRESUMEN: ${resumen || "(sin resumen)"}`,
           config: { systemInstruction: SISTEMA, maxOutputTokens: 4096, temperature: 0.3, responseMimeType: "application/json" },
         }),
-        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("tiempo agotado")), 15000)),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("tiempo agotado")), 35000)),
       ])
     );
     const texto = (res.text || "").trim().replace(/^```(json)?|```$/g, "");

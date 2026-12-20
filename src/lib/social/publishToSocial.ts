@@ -226,9 +226,19 @@ async function postToFacebook(input: SocialPublishInput): Promise<SocialPublishR
     }
     const postId = json.post_id || json.id;
     // La liga va en el primer comentario; si no se pudo comentar, se agrega al texto.
-    if (ligaEnComentario && postId && !(await comentarLiga(postId, input.articleUrl, token)) && json.id) {
-      const upd = new URLSearchParams({ access_token: token, caption: buildCaption(input, ingles) });
-      await fetch(`${GRAPH_BASE}/${json.id}`, { method: "POST", body: upd }).catch(() => undefined);
+    if (ligaEnComentario && postId && !(await comentarLiga(postId, input.articleUrl, token))) {
+      // Sin permiso para comentar (pages_manage_engagement): la liga va en el texto.
+      // Se intenta editar la foto (caption) y, si no, la publicación (message).
+      const texto = buildCaption(input, ingles);
+      let ok = false;
+      for (const [id, campo] of [[json.id, "caption"], [postId, "message"]] as const) {
+        if (!id || ok) continue;
+        const r = await fetch(`${GRAPH_BASE}/${id}`, { method: "POST", body: new URLSearchParams({ access_token: token, [campo]: texto }) }).catch(() => null);
+        const j = r ? ((await r.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } }) : {};
+        ok = !!r?.ok && !j.error;
+        if (!ok) console.error(`[social] no se pudo poner la liga en el texto (${campo}):`, j.error?.message || r?.status);
+      }
+      if (ok) console.log("[social] liga agregada al texto del post (falta el permiso pages_manage_engagement para comentarla)");
     }
     return { attempted: true, ok: true, postId };
   } catch (err) {
