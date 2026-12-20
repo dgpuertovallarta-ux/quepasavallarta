@@ -1,0 +1,44 @@
+# Publica en Facebook un reel ya hecho que esté en reels/<carpeta>/ (video.mp4 + story.json).
+# Se lanza a mano: Actions → "Publicar reel" → Run workflow → carpeta.
+name: Publicar reel
+
+on:
+  workflow_dispatch:
+    inputs:
+      carpeta:
+        description: "Carpeta dentro de reels/ (p. ej. aeropuerto-108-vuelos)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-reel
+  cancel-in-progress: false
+
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WP_URL: ${{ secrets.WP_URL }}
+      WP_USER: ${{ secrets.WP_USER }}
+      WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+      QPV_SITE_URL: https://quepasavta.com
+      FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+      FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+      TZ: America/Mexico_City
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Publicar el reel en Facebook
+        env:
+          CARPETA: ${{ inputs.carpeta }}
+        run: |
+          case "$CARPETA" in *[!a-z0-9-]*|"") echo "carpeta inválida"; exit 1;; esac
+          test -f "reels/$CARPETA/video.mp4" && test -f "reels/$CARPETA/story.json"
+          npm ci --no-audit --no-fund
+          npx tsx scripts/robot/huracan.ts publicar "reels/$CARPETA"

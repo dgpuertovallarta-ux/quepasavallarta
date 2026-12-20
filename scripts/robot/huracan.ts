@@ -20,7 +20,7 @@ async function main() {
   if (orden === "publicar") {
     console.log("token de Facebook:", await asegurarTokenDePagina());
     const dir = arg || "out";
-    const story = JSON.parse(await readFile(path.join(dir, "story.json"), "utf8")) as { key: string; caption: string; title: string };
+    const story = JSON.parse(await readFile(path.join(dir, "story.json"), "utf8")) as { key: string; caption: string; title: string; liga?: string; comentario?: string };
     if (process.env.HURRICANE_VIDEO_PUBLISH === "false") return console.log("publicación desactivada");
     // 2026-11-07: sube el MP4 directo a Facebook (HostGator bloquea MP4 en la biblioteca de WordPress).
     const video = await readFile(path.join(dir, "video.mp4"));
@@ -28,12 +28,13 @@ async function main() {
     console.log(JSON.stringify(r));
     // 2026-12-19: en los reels de tráfico la liga va en el primer comentario.
     // Facebook tarda en procesar el reel: se reintenta unas veces.
-    if (story.key.startsWith("trafico") && process.env.FB_PAGE_ACCESS_TOKEN) {
+    // 2026-12-20: los reels sueltos (reels/<carpeta>/story.json) traen su propia liga y comentario.
+    if ((story.key.startsWith("trafico") || story.liga) && process.env.FB_PAGE_ACCESS_TOKEN) {
       const site = process.env.QPV_SITE_URL || "https://quepasavta.com";
-      const msg = `🚦 Tráfico en vivo: ${site}/trafico\n📷 ¿Ves algo en el camino? Repórtalo: ${site}/reporte`;
+      const msg = story.comentario || (story.liga ? `📰 Lee la nota completa: ${story.liga}` : `🚦 Tráfico en vivo: ${site}/trafico\n📷 ¿Ves algo en el camino? Repórtalo: ${site}/reporte`);
       for (let i = 0; i < 4; i++) {
         await new Promise((ok) => setTimeout(ok, 20_000));
-        if (await comentarLiga(r.id, `${site}/trafico`, process.env.FB_PAGE_ACCESS_TOKEN, msg)) { console.log("liga comentada"); break; }
+        if (await comentarLiga(r.id, story.liga || `${site}/trafico`, process.env.FB_PAGE_ACCESS_TOKEN, msg)) { console.log("liga comentada"); break; }
       }
     }
     return;
