@@ -1,0 +1,36 @@
+# Comenta una liga en una publicación de la página (y muestra los permisos del token).
+name: Comentar liga en Facebook
+
+on:
+  workflow_dispatch:
+    inputs:
+      post_id:
+        description: "ID de la publicación o reel de Facebook"
+        required: true
+      mensaje:
+        description: "Texto del comentario (con la liga)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  comentar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+      FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Comentar
+        env:
+          POST_ID: ${{ inputs.post_id }}
+          MENSAJE: ${{ inputs.mensaje }}
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsx scripts/robot/comentar.ts "$POST_ID" "$MENSAJE"
