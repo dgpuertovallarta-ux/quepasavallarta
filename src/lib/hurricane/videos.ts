@@ -155,11 +155,9 @@ export async function publishToFacebook(key: string): Promise<{ id: string; kind
   // Texto en español y, debajo, en inglés (2026-10-24).
   const en = row.caption && !esTrafico ? await postEnIngles(row.caption.replace(/\s*Fuente: NHC \(Miami\)\.?\s*$/, "")).catch(() => null) : null;
   const { getPatrocinio, contarPublicacion } = await import("@/lib/business/patrocinios");
-  const pat = esSuelto ? null : await getPatrocinio(esTrafico ? "trafico" : "huracanes").catch(() => null);
+  const pat = await getPatrocinio(esTrafico ? "trafico" : "huracanes").catch(() => null);
   const description = (row.caption || "") + (en ? `\n\nEN: ${en} Source: NHC (Miami).` : "") + (pat ? `\n\nPresentado por ${pat.nombre}.` : "");
   try {
-    // formato "post": video normal en el muro (no reel).
-    if (opts.formato === "post") throw new Error("formato post");
     const start = await graph(`/${pageId}/video_reels`, { upload_phase: "start" });
     const videoId = String(start.video_id);
     const up = await fetch(`https://rupload.facebook.com/video-upload/${GRAPH_API_VERSION}/${videoId}`, {
