@@ -44,6 +44,31 @@ export async function fondoDifuminado(url: string): Promise<string | null> {
 
 const UA = "Mozilla/5.0 (compatible; QuePasaVallartaBot/1.0; +https://quepasavta.com)";
 
+/**
+ * Tratamiento "portada" de la foto (2026-12-19, pedido del propietario: foto impactante):
+ * recorte inteligente al cuadro 4:5 enfocado en lo más llamativo de la foto (personas,
+ * vehículos, contraste), más contraste y color, y nitidez. La foto sigue siendo real:
+ * solo se encuadra y se corrige el color, nunca se agrega nada.
+ */
+export async function fotoImpactante(dataUri: string): Promise<string> {
+  try {
+    const m = dataUri.match(/^data:[^;]+;base64,(.+)$/);
+    if (!m) return dataUri;
+    const sharp = (await import("sharp")).default;
+    const out = await sharp(Buffer.from(m[1], "base64"))
+      .rotate()
+      .resize(1080, 1350, { fit: "cover", position: sharp.strategy.attention })
+      .modulate({ saturation: 1.2, brightness: 1.03 })
+      .linear(1.12, -14)
+      .sharpen({ sigma: 0.8 })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    return `data:image/jpeg;base64,${out.toString("base64")}`;
+  } catch {
+    return dataUri;
+  }
+}
+
 /** Archivos de /public: se leen del disco si están en la función; si no, del propio sitio. */
 async function asset(rel: string): Promise<Buffer | null> {
   try {
@@ -245,6 +270,7 @@ export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
     }
   }
 
+  if (plantilla === "portada" && foto) foto = await fotoImpactante(foto);
   const portada = plantilla === "portada" ? await titularPortada(n.titulo.replace(/^(reporte|denuncia) ciudadan[oa]:\s*/i, ""), n.resumen ?? "") : null;
 
   return {

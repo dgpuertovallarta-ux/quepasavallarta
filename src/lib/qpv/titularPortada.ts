@@ -20,6 +20,8 @@ const MAX_BAJADA = 80;
 
 const SISTEMA = `Eres editor de portada de "Qué Pasa Vallarta", un medio local de Puerto Vallarta.
 Con el TITULAR y el RESUMEN de una nota, escribe el texto de la imagen para Facebook, al estilo de un noticiero:
+El objetivo es que la gente se detenga al ver la imagen en su feed: el kicker tiene que pegar como portada de periódico,
+con el hecho más fuerte y concreto de la nota (quién, qué o cuánto), nunca algo genérico como "NUEVA INFORMACIÓN" o "IMPORTANTE AVISO".
 - "kicker": titular corto y contundente en español, de 2 a 5 palabras, MÁXIMO ${MAX_KICKER} caracteres. Verbo en presente ("CAE", "CIERRAN", "SUBE", "LLEGA"). Sin punto final.
 - "resaltado": copia EXACTA de una parte del kicker que va en amarillo: el alias o nombre entre comillas, el lugar o la cifra clave. Si nada destaca, cadena vacía.
 - "bajada": una sola línea que completa la idea, MÁXIMO ${MAX_BAJADA} caracteres, en minúsculas normales (no todo en mayúsculas), con el lugar si cabe.

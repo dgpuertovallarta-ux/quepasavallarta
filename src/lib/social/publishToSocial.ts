@@ -89,12 +89,12 @@ function buildInstagramCaption(input: SocialPublishInput): string {
  *   - La liga va en el primer comentario cuando el token lo permite
  *     ("Liga en comentarios 👇"); si no, al final del texto como antes.
  */
+// 2026-12-19 (alcance en Meta): Facebook baja el alcance de los posts con "engagement
+// bait" (pedir que compartan, etiqueten o comenten). Solo quedan preguntas genuinas
+// que aportan dato útil; nada de "comparte", "etiqueta" ni "te leemos en comentarios".
 const CIERRE: Partial<Record<string, string>> = {
-  alerta: "Comparte para que más gente se entere.",
-  servicios: "¿Te afecta en tu colonia? Cuéntanos en comentarios.",
-  gobierno: "¿Tú qué opinas?",
-  comunidad: "¿Ya lo sabías? Etiqueta a quien le interese.",
-  general: "¿Qué opinas? Te leemos en comentarios.",
+  alerta: "Sigue los avisos oficiales de Protección Civil.",
+  servicios: "¿Cómo está el servicio en tu colonia?",
 };
 const TURISTA = /\b(playa|playas|malec[oó]n|turis|visitante|hotel|crucero|aeropuerto|vuelo|clima|lluvia|calor|tormenta|hurac|oleaje|marea|evento|festival|concierto|restaurante|zona rom[aá]ntica|sayulita|punta mita|bucer[ií]as|nuevo vallarta)/i;
 const SENSIBLE_POST = /\b(menor|niñ|adolescente|v[ií]ctima|abuso|violaci|feminicid|suicid|sin vida|cad[aá]ver|homicid|asesin)/i;

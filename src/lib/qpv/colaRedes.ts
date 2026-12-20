@@ -26,11 +26,13 @@ import { isHurricaneSimonContent } from "../social/editorialPolicy";
 import { siteUrl } from "../storage/imageBlobs";
 import { esExpress } from "./express";
 
-// 2026-11-05: el propietario pidió que salgan TODAS las notas y de forma fluida
-// (como Faro 322): sin límite diario y una cada vuelta del robot (~10 min), en vez
-// de repartir 12 al día con esperas de hasta 2 h. QPV_MAX_POR_DIA vuelve a poner tope.
-const MAX_POR_DIA = Number(process.env.QPV_MAX_POR_DIA || 0) || Infinity;
-const MINUTOS_ENTRE_POSTS = Number(process.env.QPV_MINUTOS_ENTRE_POSTS || 8);
+// 2026-11-05: el propietario pidió que salgan TODAS las notas (una cada ~8 min).
+// 2026-12-19 (alcance en Meta): con 60–100 posts al día cada post compite con el
+// anterior y los de poca interacción bajan el alcance de toda la página. Ahora salen
+// las mejores (máx. 24 al día, 25 min entre una y otra; urgentes sin esperar).
+// QPV_MAX_POR_DIA=0 y QPV_MINUTOS_ENTRE_POSTS=8 regresan al ritmo anterior.
+const MAX_POR_DIA = Number(process.env.QPV_MAX_POR_DIA ?? 24) || Infinity;
+const MINUTOS_ENTRE_POSTS = Number(process.env.QPV_MINUTOS_ENTRE_POSTS || 25);
 const VIGENCIA_MS = 12 * 3_600_000;
 const HORA_INICIO = 7;
 const HORA_FIN = 23;
