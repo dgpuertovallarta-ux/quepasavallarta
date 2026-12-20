@@ -33,8 +33,8 @@ export type DatosResumenVial = {
   patrocinio?: { nombre: string; logo?: string };
 };
 
-function Logo({ src, color }: { src?: string; color: string }) {
-  const h = 90;
+function Logo({ src, color, alto = 90 }: { src?: string; color: string; alto?: number }) {
+  const h = alto;
   const w = Math.round((h * 900) / 383);
   if (src) return <img src={src} width={w} height={h} style={{ width: w, height: h }} />;
   return <div style={{ display: "flex", color, fontFamily: F.titular, fontWeight: 700, fontSize: 64 }}>QPV</div>;
@@ -90,38 +90,57 @@ export function ReporteVial(d: DatosReporteVial) {
   );
 }
 
+/** "Accidente en Av. México" → ["ACCIDENTE EN", "AV. MÉXICO"] (lo segundo va en amarillo). */
+export function partirTitularVial(t: string): [string, string] {
+  const x = txt(t).toLocaleUpperCase("es-MX");
+  const dos = x.indexOf(": ");
+  if (dos > 0) return [x.slice(0, dos + 1), x.slice(dos + 2)];
+  const en = x.indexOf(" EN ");
+  if (en > 0) return [x.slice(0, en + 3), x.slice(en + 4)];
+  return [x, ""];
+}
+
+const PALABRA_SEM: Record<Semaforo, string> = { rojo: "CARGADO", ambar: "LENTO", verde: "FLUIDO" };
+
 export function ResumenVial(d: DatosResumenVial) {
-  // 2026-10-26: hasta 6 renglones (incidentes reales + vialidades); con más de 4 se compactan.
+  // 2026-12-19: mismo estilo que las postales de noticias (etiqueta roja, titular
+  // enorme con la calle en amarillo, barra azul con el logo). Hasta 6 renglones.
   const items = d.items.slice(0, 6);
   const compacto = items.length > 4;
-  const n = d.titulo.length;
-  const tamTit = n <= 22 ? 92 : n <= 34 ? 80 : n <= 48 ? 68 : 58;
+  const [a, b] = partirTitularVial(d.titulo);
+  const n = (a + b).length;
+  const tamTit = n <= 22 ? 124 : n <= 34 ? 104 : n <= 48 ? 88 : 74;
+  const altoBarra = 132;
   return (
-    <div style={{ width: ANCHO, height: ALTO, display: "flex", flexDirection: "column", position: "relative", overflow: "hidden", background: COLORES.navy, color: "#fff", padding: 72, fontFamily: F.base }}>
-      <Ola color="rgba(20,184,176,0.08)" />
+    <div style={{ width: ANCHO, height: ALTO, display: "flex", flexDirection: "column", position: "relative", overflow: "hidden", background: COLORES.navy, backgroundImage: "radial-gradient(circle at 95% 0%, rgba(215,38,46,0.22), rgba(10,31,58,0) 45%), radial-gradient(circle at 0% 100%, rgba(255,194,26,0.10), rgba(10,31,58,0) 45%)", color: "#fff", padding: "64px 64px 0", fontFamily: F.base }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", background: COLORES.amber, color: COLORES.navy, fontFamily: F.titular, fontWeight: 700, fontSize: 34, letterSpacing: 2, padding: "12px 22px" }}>QPV AL VOLANTE</div>
-        <div style={{ display: "flex", fontWeight: 900, fontSize: 58 }}>{d.hora}</div>
+        <div style={{ display: "flex", background: COLORES.red, color: "#fff", fontFamily: F.titular, fontWeight: 700, fontSize: 36, letterSpacing: 1, padding: "8px 18px 6px" }}>QPV AL VOLANTE | PUERTO VALLARTA</div>
+        <div style={{ display: "flex", fontFamily: F.titular, fontWeight: 700, fontSize: 64, color: COLORES.amber }}>{d.hora}</div>
       </div>
-      <div style={{ display: "flex", marginTop: compacto ? 40 : 56, fontWeight: 900, fontSize: tamTit, lineHeight: 0.98, textTransform: "uppercase" }}>{txt(d.titulo)}</div>
-      <div style={{ display: "flex", marginTop: 14, fontWeight: 800, fontSize: 32, color: COLORES.teal }}>{d.sub}</div>
-      <div style={{ display: "flex", flexDirection: "column", marginTop: compacto ? 22 : 34 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", marginTop: compacto ? 30 : 44, fontFamily: F.titular, fontWeight: 700, fontSize: tamTit, lineHeight: 0.96, letterSpacing: -1 }}>
+        {a.split(/\s+/).map((w, i) => <span key={"a" + i} style={{ color: "#fff", marginRight: tamTit * 0.22 }}>{w}</span>)}
+        {b && <span style={{ color: COLORES.amber }}>{b}</span>}
+      </div>
+      <div style={{ display: "flex", marginTop: 16, fontFamily: F.titular, fontWeight: 700, fontSize: 40, color: "rgba(255,255,255,0.85)" }}>{d.sub}</div>
+      <div style={{ display: "flex", flexDirection: "column", marginTop: compacto ? 18 : 30 }}>
         {items.map((x, i) => (
-          <div key={i} style={{ display: "flex", alignItems: "flex-start", padding: compacto ? "13px 0" : "20px 0", borderTop: "2px solid rgba(255,255,255,0.18)" }}>
-            {x.hora && <div style={{ display: "flex", width: 110, flexShrink: 0, fontWeight: 800, fontSize: 32, color: COLORES.amber, marginTop: 3 }}>{x.hora}</div>}
-            <div style={{ display: "flex", width: 28, height: 28, borderRadius: 14, background: SEMAFORO[x.sem], flexShrink: 0, marginTop: 6, marginRight: 24 }} />
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", fontWeight: 900, fontSize: compacto ? 33 : 38, lineHeight: 1.1 }}>{txt(x.t)}</div>
-              {x.d && <div style={{ display: "flex", fontWeight: 500, fontSize: compacto ? 25 : 29, opacity: 0.82, marginTop: 5 }}>{x.d}</div>}
+          <div key={i} style={{ display: "flex", alignItems: "center", padding: compacto ? "12px 0" : "18px 0", borderTop: "2px solid rgba(255,255,255,0.16)" }}>
+            <div style={{ display: "flex", justifyContent: "center", width: 150, flexShrink: 0, marginRight: 26, background: SEMAFORO[x.sem], color: x.sem === "ambar" ? COLORES.navy : "#fff", fontFamily: F.titular, fontWeight: 700, fontSize: 28, letterSpacing: 1, padding: "8px 0 6px" }}>{PALABRA_SEM[x.sem]}</div>
+            <div style={{ display: "flex", flexDirection: "column", flexGrow: 1 }}>
+              <div style={{ display: "flex", fontWeight: 900, fontSize: compacto ? 32 : 37, lineHeight: 1.1 }}>{txt(x.t)}</div>
+              {(x.d || x.hora) && <div style={{ display: "flex", fontWeight: 500, fontSize: compacto ? 24 : 28, opacity: 0.8, marginTop: 4 }}>{[x.hora, x.d].filter(Boolean).join(" · ")}</div>}
             </div>
           </div>
         ))}
       </div>
-      <div style={{ position: "absolute", left: 72, right: 72, bottom: 64, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-        <Logo src={d.logo} color="#fff" />
-        {!d.patrocinio && <div style={{ display: "flex", maxWidth: 560, textAlign: "right", fontWeight: 800, fontSize: 26, lineHeight: 1.35, color: "#cfd8e3" }}>{d.fuente}</div>}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: altoBarra, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 56px", background: "rgba(6,16,32,0.9)", borderTop: `5px solid ${COLORES.red}` }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", color: COLORES.amber, fontWeight: 800, fontSize: 30 }}>quepasavta.com/trafico</div>
+          {!d.patrocinio && <div style={{ display: "flex", color: "rgba(255,255,255,0.65)", fontWeight: 500, fontSize: 20 }}>{d.fuente}</div>}
+        </div>
+        <Logo src={d.logo} color="#fff" alto={70} />
       </div>
-      <SelloPatrocinio p={d.patrocinio} top={1196} right={72} />
+      <SelloPatrocinio p={d.patrocinio} top={1050} right={64} />
     </div>
   );
 }

@@ -7,7 +7,7 @@ export const COLORES = { navy: "#0A1F3A", teal: "#14B8B0", red: "#D7262E", amber
 export const ANCHO = 1080;
 export const ALTO = 1350;
 
-export type Plantilla = "estandar" | "ultimahora" | "tarjeta" | "alerta" | "mapa" | "explicador" | "marco" | "foto" | "impacto";
+export type Plantilla = "estandar" | "ultimahora" | "tarjeta" | "alerta" | "mapa" | "explicador" | "marco" | "foto" | "impacto" | "portada";
 
 export type MapaTiles = {
   tiles: { src: string; x: number; y: number }[]; // posiciones en px dentro del área del mapa
@@ -35,7 +35,41 @@ export type DatosTarjeta = {
   tituloEn?: string;         // traducción del titular al inglés (va en chico debajo)
   llamado?: string;          // tarjeta sin foto: texto de abajo (por omisión "NOTA COMPLETA EN QUEPASAVTA.COM")
   patrocinio?: { nombre: string; logo?: string }; // "Presentado por" (data URI del logo)
+  // portada (estilo "CAE «EL RUSO»"): titular corto, parte en amarillo y bajada.
+  kicker?: string;           // "CAE “EL RUSO”"
+  resaltado?: string;        // "“EL RUSO”"
+  bajada?: string;           // "Lo vinculan con extorsiones y violencia en Puerto Vallarta"
+  zona?: string;             // "PUERTO VALLARTA" (va en la etiqueta: "SEGURIDAD | PUERTO VALLARTA")
 };
+
+/** Palabras del kicker que caen dentro del texto resaltado (sin importar mayúsculas). */
+export function indicesResaltado(kicker: string, resaltado?: string): Set<number> {
+  const out = new Set<number>();
+  if (!resaltado) return out;
+  const K = kicker.toLocaleUpperCase("es-MX");
+  const ini = K.indexOf(resaltado.toLocaleUpperCase("es-MX").trim());
+  if (ini < 0) return out;
+  const fin = ini + resaltado.trim().length;
+  let pos = 0;
+  kicker.split(/\s+/).forEach((w, i) => {
+    const a = K.indexOf(w.toLocaleUpperCase("es-MX"), pos);
+    const b = a + w.length;
+    if (a < fin && b > ini) out.add(i);
+    pos = b;
+  });
+  return out;
+}
+
+/** Tamaño de letra del kicker según su largo (siempre cabe en 2–3 renglones). */
+export function tamKicker(t: string): number {
+  const n = t.length;
+  if (n <= 12) return 176;
+  if (n <= 18) return 150;
+  if (n <= 26) return 126;
+  if (n <= 36) return 106;
+  if (n <= 60) return 86;
+  return 70;
+}
 
 /** Sello "Presentado por [logo]" del patrocinador de la sección. */
 export function SelloPatrocinio({ p, top = 40, right = 40, maxLogo = 220, alto = 56 }: { p?: { nombre: string; logo?: string }; top?: number; right?: number; maxLogo?: number; alto?: number }) {
@@ -378,6 +412,61 @@ export function Tarjeta(d: DatosTarjeta) {
             <div style={{ display: "flex", color: COLORES.white, fontFamily: F.base, fontWeight: 800, fontSize: 28 }}>quepasavta.com</div>
           </div>
           {d.credito && <div style={{ display: "flex", color: "rgba(255,255,255,0.62)", fontFamily: F.base, fontWeight: 500, fontSize: 19 }}>{d.credito.replace(/\s*·\s*CC[^·]*|\s*·\s*Wikimedia/gi, "").slice(0, 34)}</div>}
+        </div>
+        <SelloPatrocinio p={d.patrocinio} top={40} right={40} />
+      </div>
+    );
+  }
+
+  if (d.plantilla === "portada") {
+    // Estilo portada de noticiero (2026-12-19, referencia "CAE «EL RUSO»"):
+    // foto real a todo el cuadro, etiqueta roja "SECCIÓN | LUGAR", titular corto
+    // enorme en mayúsculas con la parte clave en amarillo, bajada blanca y barra
+    // azul abajo con el logo QPV. La foto siempre es real (con su crédito).
+    const kicker = (d.kicker || d.titulo).toLocaleUpperCase("es-MX");
+    const tam = tamKicker(kicker);
+    const marcadas = indicesResaltado(kicker, d.resaltado);
+    const sombra = "0 4px 22px rgba(0,0,0,0.65)";
+    const altoBarra = 132;
+    const bajada = d.bajada ? recortar(d.bajada, 95) : "";
+    const tamBajada = bajada.length > 60 ? 50 : 58;
+    // Las palabras resaltadas van juntas para que no se partan en dos renglones.
+    const trozos: { t: string; on: boolean }[] = [];
+    kicker.split(/\s+/).forEach((w, i) => {
+      const on = marcadas.has(i);
+      const ult = trozos[trozos.length - 1];
+      if (on && ult?.on) ult.t += " " + w;
+      else trozos.push({ t: w, on });
+    });
+    return (
+      <div style={base}>
+        {d.foto ? (
+          <img src={d.foto} width={ANCHO} height={ALTO} style={{ position: "absolute", left: 0, top: 0, width: ANCHO, height: ALTO, objectFit: "cover" }} />
+        ) : (
+          <div style={{ position: "absolute", left: 0, top: 0, width: ANCHO, height: ALTO, display: "flex", background: "#0B1626", backgroundImage: "radial-gradient(circle at 80% 75%, rgba(215,38,46,0.30), rgba(11,22,38,0) 55%), radial-gradient(circle at 10% 10%, rgba(20,184,176,0.14), rgba(11,22,38,0) 50%)" }} />
+        )}
+        {/* Sombra arriba (para el texto) y abajo (para la barra) */}
+        <div style={{ position: "absolute", left: 0, top: 0, width: ANCHO, height: ALTO, display: "flex", backgroundImage: "linear-gradient(180deg, rgba(6,16,32,0.92) 0%, rgba(6,16,32,0.78) 26%, rgba(6,16,32,0.35) 46%, rgba(6,16,32,0) 60%, rgba(6,16,32,0) 78%, rgba(6,16,32,0.55) 100%)" }} />
+        <div style={{ position: "absolute", left: 64, right: 64, top: 120, display: "flex", flexDirection: "column", gap: 22 }}>
+          <div style={{ display: "flex", alignSelf: "flex-start", background: COLORES.red, color: COLORES.white, fontFamily: F.titular, fontWeight: 700, fontSize: 38, letterSpacing: 1, padding: "8px 18px 6px", boxShadow: "0 4px 14px rgba(0,0,0,0.35)" }}>
+            {d.zona ? `${d.etiqueta} | ${d.zona}` : d.etiqueta}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", fontFamily: F.titular, fontWeight: 700, fontSize: tam, lineHeight: 0.96, letterSpacing: -1, textShadow: sombra }}>
+            {trozos.map((x, i) => (
+              <span key={i} style={{ color: x.on ? COLORES.amber : COLORES.white, marginRight: tam * 0.22 }}>{x.t}</span>
+            ))}
+          </div>
+          {bajada && (
+            <div style={{ display: "flex", color: COLORES.white, fontFamily: F.titular, fontWeight: 700, fontSize: tamBajada, lineHeight: 1.1, textShadow: sombra, maxWidth: 900 }}>{bajada}</div>
+          )}
+        </div>
+        {/* Barra azul con el logo */}
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: altoBarra, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 56px", background: "rgba(10,31,58,0.88)", borderTop: `5px solid ${COLORES.red}` }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 560 }}>
+            <div style={{ display: "flex", color: COLORES.white, fontFamily: F.base, fontWeight: 800, fontSize: 24, letterSpacing: 2 }}>{fechaCorta()}</div>
+            {d.credito && <div style={{ display: "flex", color: "rgba(255,255,255,0.7)", fontFamily: F.base, fontWeight: 500, fontSize: 20 }}>{d.credito.replace(/\s*·\s*CC[^·]*|\s*·\s*Wikimedia/gi, "").slice(0, 48)}</div>}
+          </div>
+          <Logo logo={d.logo} size={46} />
         </div>
         <SelloPatrocinio p={d.patrocinio} top={40} right={40} />
       </div>

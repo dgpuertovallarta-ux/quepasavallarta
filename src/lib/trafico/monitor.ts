@@ -212,7 +212,7 @@ async function publicarResumen(corredores: EstadoCorredor[], incs: Incidente[], 
     r.tipo === "accidente" || r.tipo === "cierre" || r.tipo === "inundacion" || (r.tipo === "congestion" && r.retrasoMin >= 10) ? "rojo" : "ambar";
 
   for (const a of oficiales.slice(0, 1)) {
-    items.push({ sem: "ambar", t: a.titulo.length > 60 ? a.titulo.slice(0, 57) + "…" : a.titulo, d: `Aviso oficial · ${a.hora}` });
+    items.push({ sem: "ambar", t: a.titulo.length > 64 ? a.titulo.slice(0, 64).replace(/\s+\S*$/, "") + "…" : a.titulo, d: `Aviso oficial · ${a.hora}` });
   }
   for (const r of elegidos) items.push({ sem: semDe(r), ...renglonIncidente(r) });
   const conRetraso = orden.filter((c) => c.retrasoMin > 0);
@@ -229,7 +229,11 @@ async function publicarResumen(corredores: EstadoCorredor[], incs: Incidente[], 
   const pesados = orden.filter((c) => c.nivel === "pesado");
   const cierreNuevo = elegidos.find((r) => r.tipo === "cierre" && r.nuevo);
   const cierres = todos.filter((r) => r.tipo === "cierre").length;
-  const corto = (s: string) => (s.length > 34 ? s.slice(0, 33) + "…" : s);
+  const corto = (s: string) => {
+    if (s.length <= 34) return s;
+    const c = s.slice(0, 34);
+    return c.slice(0, c.lastIndexOf(" ") > 16 ? c.lastIndexOf(" ") : 34).replace(/[\s,.;:-]+$/, "");
+  };
   const titular = accidente
     ? `Accidente en ${corto(accidente.calle)}`
     : inundacion

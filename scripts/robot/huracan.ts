@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getVideo, publishFileToFacebook, validKey } from "../../src/lib/hurricane/videos";
 import { asegurarTokenDePagina } from "../../src/lib/social/tokenPagina";
+import { comentarLiga } from "../../src/lib/social/publishToSocial";
 
 async function main() {
   const [orden, arg] = process.argv.slice(2);
@@ -23,7 +24,18 @@ async function main() {
     if (process.env.HURRICANE_VIDEO_PUBLISH === "false") return console.log("publicación desactivada");
     // 2026-11-07: sube el MP4 directo a Facebook (HostGator bloquea MP4 en la biblioteca de WordPress).
     const video = await readFile(path.join(dir, "video.mp4"));
-    console.log(JSON.stringify(await publishFileToFacebook(story.key, video, story.caption || "", story.title || "")));
+    const r = await publishFileToFacebook(story.key, video, story.caption || "", story.title || "");
+    console.log(JSON.stringify(r));
+    // 2026-12-19: en los reels de tráfico la liga va en el primer comentario.
+    // Facebook tarda en procesar el reel: se reintenta unas veces.
+    if (story.key.startsWith("trafico") && process.env.FB_PAGE_ACCESS_TOKEN) {
+      const site = process.env.QPV_SITE_URL || "https://quepasavta.com";
+      const msg = `🚦 Tráfico en vivo: ${site}/trafico\n📷 ¿Ves algo en el camino? Repórtalo: ${site}/reporte`;
+      for (let i = 0; i < 4; i++) {
+        await new Promise((ok) => setTimeout(ok, 20_000));
+        if (await comentarLiga(r.id, `${site}/trafico`, process.env.FB_PAGE_ACCESS_TOKEN, msg)) { console.log("liga comentada"); break; }
+      }
+    }
     return;
   }
   throw new Error("Uso: huracan.ts existe <key> | publicar <dir>");

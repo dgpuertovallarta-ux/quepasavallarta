@@ -89,10 +89,6 @@ function buildInstagramCaption(input: SocialPublishInput): string {
  *   - La liga va en el primer comentario cuando el token lo permite
  *     ("Liga en comentarios 👇"); si no, al final del texto como antes.
  */
-const MARCADOR: Record<string, string> = {
-  alerta: "⚠️ ALERTA", accidente: "🚨 ÚLTIMA HORA", seguridad: "🚨 SEGURIDAD", servicios: "💧 SERVICIOS",
-  gobierno: "🏛️ GOBIERNO", comunidad: "📍 COMUNIDAD", trafico: "🚗 VIALIDAD", general: "📍 VALLARTA",
-};
 const CIERRE: Partial<Record<string, string>> = {
   alerta: "Comparte para que más gente se entere.",
   servicios: "¿Te afecta en tu colonia? Cuéntanos en comentarios.",
@@ -112,22 +108,37 @@ export function llevaIngles(input: SocialPublishInput): boolean {
   return TURISTA.test(`${input.title} ${input.excerpt}`);
 }
 
+/** Emoji que abre el post según la sección (estilo portada, 2026-12-19). */
+const EMOJI: Record<string, string> = {
+  alerta: "⚠️", accidente: "🚨", seguridad: "🚨", servicios: "💧", gobierno: "🏛️", comunidad: "📍", trafico: "🚗", general: "📍",
+};
+
+/**
+ * Texto del post con foto (estilo portada, 2026-12-19, pedido del propietario):
+ *   🚨 TITULAR EN MAYÚSCULAS
+ *   Resumen en una o dos oraciones.
+ *   (pregunta para comentar, salvo nota roja) · inglés · patrocinio · crédito
+ *   👇 Nota completa en el primer comentario
+ * Facebook no entiende **negritas**: nunca se ponen asteriscos.
+ */
 export function buildCaption(input: SocialPublishInput, ingles?: string | null, opts: { ligaEnComentario?: boolean } = {}): string {
-  const titulo = input.title.trim().replace(/[.\s]+$/, "");
-  let lede = (input.excerpt || "").trim().replace(/\s+/g, " ");
+  const titulo = input.title.trim().replace(/[.\s]+$/, "").replace(/\*+/g, "");
+  let lede = (input.excerpt || "").trim().replace(/\s+/g, " ").replace(/\*+/g, "");
   if (lede.length < 40 || titulo.toLowerCase().includes(lede.toLowerCase().slice(0, 30))) lede = "";
   if (lede && !/[.!?…]$/.test(lede)) lede += ".";
-  const cuerpo = lede ? `${titulo}. ${lede}` : `${titulo}.`;
   const c = clasificar(input.title, input.excerpt);
   const especial = input.articleUrl.endsWith("/reporte") || input.articleUrl.includes("/trafico");
   const sensible = c.tipo === "seguridad" || c.tipo === "accidente" || SENSIBLE_POST.test(`${input.title} ${input.excerpt}`);
-  const marcador = especial ? "" : `${MARCADOR[c.tipo] ?? MARCADOR.general}\n\n`;
+  const cabeza = especial ? `${titulo}.` : `${EMOJI[c.tipo] ?? EMOJI.general} ${titulo.toLocaleUpperCase("es-MX")}`;
+  const cuerpo = lede ? `${cabeza}\n\n${lede}` : cabeza;
   const cierre = !especial && !sensible && CIERRE[c.tipo] ? `\n\n${CIERRE[c.tipo]}` : "";
   const pat = input.patrocinador ? `\n\nPresentado por ${input.patrocinador}.` : "";
   const credito = input.creditoFoto ? `\n\n📷 ${input.creditoFoto.replace(/^foto:?\s*/i, "Foto: ").replace(/^(?!Foto:)/, "Foto: ")}` : "";
   const en = ingles ? `\n\nEN: ${ingles}` : "";
-  const enlace = opts.ligaEnComentario ? "Liga de la nota en comentarios 👇" : textoEnlace(input.articleUrl);
-  return `${marcador}${cuerpo}${cierre}${en}${pat}${credito}\n\n${enlace}`;
+  const enlace = opts.ligaEnComentario
+    ? input.articleUrl.includes("/trafico") ? "👇 Tráfico en vivo en el primer comentario" : "👇 Nota completa en el primer comentario"
+    : textoEnlace(input.articleUrl);
+  return `${cuerpo}${cierre}${en}${pat}${credito}\n\n${enlace}`;
 }
 
 /**
@@ -135,10 +146,12 @@ export function buildCaption(input: SocialPublishInput, ingles?: string | null, 
  * MAYÚSCULAS + resumen corto, y el post lleva la liga de la nota para que Facebook
  * muestre la vista previa del sitio con la foto real de la nota (og:image) y el
  * titular. Al tocarla se abre la nota en quepasavta.com.
- * QPV_FB_ESTILO=foto vuelve al estilo anterior (postal + liga en comentario).
+ * 2026-12-19: apagado por omisión (QPV_FB_ESTILO=liga lo vuelve a prender).
  */
 export function estiloLigaDirecta(input: SocialPublishInput): boolean {
-  if (process.env.QPV_FB_ESTILO === "foto") return false;
+  // 2026-12-19: el propietario pidió volver a la postal con foto y la liga en el
+  // primer comentario. El estilo "liga directa" queda solo con QPV_FB_ESTILO=liga.
+  if (process.env.QPV_FB_ESTILO !== "liga") return false;
   // Las promos (reporte ciudadano, tráfico en vivo) siguen saliendo con su tarjeta.
   return !(input.articleUrl.endsWith("/reporte") || input.articleUrl.includes("/trafico"));
 }
@@ -160,23 +173,9 @@ function cuerpoPost(input: SocialPublishInput): string {
   return lede.length >= 40 && !titulo.toLowerCase().includes(lede.toLowerCase().slice(0, 30)) ? `${titulo}. ${lede}` : `${titulo}.`;
 }
 
-/**
- * ¿El token puede comentar como la página? Requiere el permiso
- * pages_manage_engagement. Se revisa una vez por proceso.
- */
-let puedeComentarCache: Promise<boolean> | null = null;
-function puedeComentar(token: string): Promise<boolean> {
-  if (process.env.QPV_LIGA_EN_COMENTARIO === "0") return Promise.resolve(false);
-  puedeComentarCache ??= fetch(`${GRAPH_BASE}/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(token)}`)
-    .then((r) => r.json())
-    .then((j: { data?: { scopes?: string[] } }) => !!j.data?.scopes?.includes("pages_manage_engagement"))
-    .catch(() => false);
-  return puedeComentarCache;
-}
-
-async function comentarLiga(postId: string, url: string, token: string): Promise<boolean> {
+export async function comentarLiga(postId: string, url: string, token: string, mensaje?: string): Promise<boolean> {
   try {
-    const body = new URLSearchParams({ access_token: token, message: textoEnlace(url) });
+    const body = new URLSearchParams({ access_token: token, message: mensaje ?? textoEnlace(url) });
     const r = await fetch(`${GRAPH_BASE}/${postId}/comments`, { method: "POST", body });
     const j = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
     if (!r.ok || j.error) console.error("[social] no se pudo comentar la liga:", j.error?.message || r.status);
@@ -208,7 +207,9 @@ async function postToFacebook(input: SocialPublishInput): Promise<SocialPublishR
     const endpoint = input.imageUrl ? `${GRAPH_BASE}/${pageId}/photos` : `${GRAPH_BASE}/${pageId}/feed`;
     const body = new URLSearchParams({ access_token: token });
     const ingles = llevaIngles(input) ? await postEnIngles(cuerpoPost(input)) : null;
-    const ligaEnComentario = !!input.imageUrl && (await puedeComentar(token));
+    // Siempre se intenta comentar la liga; si Facebook no deja (falta el permiso
+    // pages_manage_engagement), se agrega la liga al texto del post (abajo).
+    const ligaEnComentario = !!input.imageUrl && process.env.QPV_LIGA_EN_COMENTARIO !== "0";
     const caption = buildCaption(input, ingles, { ligaEnComentario });
     if (input.imageUrl) {
       body.set("url", input.imageUrl);

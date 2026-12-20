@@ -65,7 +65,15 @@ export function limpiarCalle(s?: string): string {
     .replace(/\bProlongación\b/g, "Prol.")
     .replace(/\bCarretera Puerto Vallarta\s*-\s*Tepic\b/g, "Carretera 200")
     .replace(/\bAv\. Tepic\s*-\s*Puerto Vallarta\b/g, "Carretera 200")
-    .replace(/^Calle\s+/, "");
+    .replace(/^Calle\s+/, "")
+    // 2026-12-19: nombres largos como los dice la gente (antes se cortaban: "Av. Gobernador Prisciliano Sá…").
+    .replace(/\bGobernador Prisciliano S[aá]nchez\b/g, "Prisciliano Sánchez")
+    .replace(/\bFrancisco Medina Ascencio\b/g, "Medina Ascencio")
+    .replace(/\bFrancisco Villa\b/g, "Fco. Villa")
+    .replace(/\bLic(enciado|\.)? Luis Donaldo Colosio( Murrieta)?\b/g, "Colosio")
+    .replace(/\bGeneral\s+/g, "Gral. ")
+    .replace(/\bIngeniero\s+/g, "Ing. ")
+    .replace(/\bLicenciado\s+/g, "Lic. ");
   return t.replace(/\s{2,}/g, " ").trim();
 }
 
@@ -122,7 +130,13 @@ export const NOMBRE_TIPO: Record<Incidente["tipo"], string> = {
   carril: "Cierre de carril", vehiculo: "Vehículo descompuesto", otro: "Incidente",
 };
 
-const recorta = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+/** Recorta en la última palabra completa (nunca a media palabra). */
+const recorta = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  const corte = s.slice(0, n);
+  const i = corte.lastIndexOf(" ");
+  return (i > n * 0.5 ? corte.slice(0, i) : corte).replace(/[\s,.;:-]+$/, "") + "…";
+};
 
 /** "Blvd. Nayarit y Prol. Independencia" (ambos sentidos) o "Av. Paraíso hacia Carretera 200". */
 function tramoDe(r: IncidenteResumen, max = 60): string {
@@ -142,7 +156,7 @@ export function lineaIncidente(r: IncidenteResumen): string {
 
 /** Para la postal: renglón principal y detalle. */
 export function renglonIncidente(r: IncidenteResumen): { t: string; d: string } {
-  const t = tramoDe(r, 30);
+  const t = tramoDe(r, 36);
   const d = [
     NOMBRE_TIPO[r.tipo],
     r.zona,

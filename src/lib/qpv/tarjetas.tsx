@@ -22,6 +22,7 @@ import { fotoDelTema } from "./fotoTema";
 import { titularEnIngles } from "./traducir";
 import { llevaIngles } from "../social/publishToSocial";
 import { CATEGORY_IMAGES } from "../photos";
+import { titularPortada, lugarDeLaNota } from "./titularPortada";
 
 /** Foto de ambiente para la tarjeta sin foto: muy difuminada y oscura (con sharp). */
 export async function fondoDifuminado(url: string): Promise<string | null> {
@@ -201,8 +202,10 @@ export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
   // 2026-10-31: TODAS las postales de notas salen en el estilo "impacto" (foto
   // completa, etiqueta roja y lugar resaltado), también las alertas. Sin foto
   // oficial se usa una foto de archivo del tema o del lugar, sin difuminar.
-  let plantilla: Plantilla = n.plantilla ?? "impacto";
-  if (plantilla === "impacto" && !foto) {
+  // 2026-12-19: estilo "portada" (titular corto enorme con parte en amarillo y bajada).
+  // QPV_PLANTILLA_NOTAS=impacto vuelve a la postal anterior.
+  let plantilla: Plantilla = n.plantilla ?? ((process.env.QPV_PLANTILLA_NOTAS as Plantilla) || "portada");
+  if ((plantilla === "impacto" || plantilla === "portada") && !foto) {
     const candidatos = await fotosQueCorresponden(n.titulo, n.resumen ?? "");
     for (const f of candidatos) {
       foto = await imagenComoDataUri(f.url);
@@ -242,8 +245,11 @@ export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
     }
   }
 
+  const portada = plantilla === "portada" ? await titularPortada(n.titulo.replace(/^(reporte|denuncia) ciudadan[oa]:\s*/i, ""), n.resumen ?? "") : null;
+
   return {
     plantilla,
+    ...(portada ? { kicker: portada.kicker, resaltado: portada.resaltado, bajada: portada.bajada, zona: lugarDeLaNota(n.titulo, n.resumen ?? "") } : {}),
     // En reportes ciudadanos la etiqueta ya lo dice: el titular va sin el prefijo.
     titulo: n.titulo.replace(/^(reporte|denuncia) ciudadan[oa]:\s*/i, "").replace(/^./, (x) => x.toUpperCase()),
     etiqueta: n.etiqueta ?? c.etiqueta,

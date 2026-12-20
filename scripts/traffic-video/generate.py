@@ -329,9 +329,45 @@ def oscurecer(img: Image.Image, a: float) -> Image.Image:
     return Image.blend(img, Image.new("RGB", img.size, NAVY), a)
 
 
+def etiqueta_roja(d, x: int, y: int, texto: str, f) -> int:
+    """Etiqueta roja "QPV AL VOLANTE | PUERTO VALLARTA" (mismo estilo que las postales de noticias)."""
+    w = d.textlength(texto, font=f)
+    d.rectangle((x, y, x + w + 40, y + f.size + 26), fill=RED)
+    d.text((x + 20, y + 10), texto, font=f, fill=WHITE)
+    return int(y + f.size + 26)
+
+
+def titular(d, x: int, y: int, partes: list[tuple[str, tuple]], f, max_w: int = W - 128) -> int:
+    """Titular grande en renglones; cada parte con su color (blanco / amarillo)."""
+    palabras = [(w, col) for txt, col in partes for w in txt.split()]
+    renglon, ancho = [], 0.0
+    esp = d.textlength(" ", font=f)
+    def pintar(r, yy):
+        xx = x
+        for w, col in r:
+            d.text((xx + 3, yy + 4), w, font=f, fill=(0, 0, 0, 120))  # sombra
+            d.text((xx, yy), w, font=f, fill=col)
+            xx += d.textlength(w, font=f) + esp
+    for w, col in palabras:
+        lw = d.textlength(w, font=f)
+        if renglon and ancho + esp + lw > max_w:
+            pintar(renglon, y)
+            y += int(f.size * 0.98)
+            renglon, ancho = [], 0.0
+        ancho += (esp if renglon else 0) + lw
+        renglon.append((w, col))
+    if renglon:
+        pintar(renglon, y)
+        y += int(f.size * 0.98)
+    return y
+
+
 def barra_progreso(d, t_total: float, t: float):
     d.rectangle((40, 40, W - 40, 48), fill=(255, 255, 255, 60))
     d.rectangle((40, 40, 40 + (W - 80) * min(1, t / t_total), 48), fill=YELLOW)
+
+
+ALTO_BARRA = 150
 
 
 def pin(d, x, y, color, r=22, pulso=0.0, texto=""):
@@ -360,7 +396,7 @@ class Render:
         self.p = p
         self.scenes = scenes
         self.logo = Image.open(os.path.join(A, "logo.png")).convert("RGBA")
-        self.logo.thumbnail((220, 220))
+        self.logo.thumbnail((240, 104))
         # Mapa general: Vallarta y, si un foco queda afuera (Punta Mita, Sayulita), se abre para incluirlo.
         las = [BBOX[1], BBOX[3]] + [f["lat"] for s0 in scenes for f in s0.data.get("focos", [])]
         los = [BBOX[0], BBOX[2]] + [f["lon"] for s0 in scenes for f in s0.data.get("focos", [])]
@@ -380,14 +416,23 @@ class Render:
         self.f_mid = font(F_BLACK, 92)
         self.f_sm = font(F_SEMI, 46)
         self.f_xs = font(F_REG, 34)
+        self.f_tag = font(F_BLACK, 50)
 
-    def marca(self, img: Image.Image, t: float, total: float):
+    def marca(self, img: Image.Image, t: float, total: float, barra: bool = True):
         img = img.convert("RGBA")
         d = ImageDraw.Draw(img, "RGBA")
         barra_progreso(d, total, t)
-        img.alpha_composite(self.logo, (W - self.logo.width - 40, 70))
         fuente = "Mapa y tráfico: © TomTom" if self.tomtom else "Datos: TomTom"
-        d.text((40, H - 60), fuente, font=self.f_xs, fill=(255, 255, 255, 170))
+        if barra:
+            # Barra azul QPV abajo: liga a la izquierda y logo a la derecha.
+            y0 = H - ALTO_BARRA
+            d.rectangle((0, y0, W, H), fill=NAVY + (230,))
+            d.rectangle((0, y0, W, y0 + 6), fill=RED)
+            d.text((56, y0 + 30), "quepasavta.com/trafico", font=self.f_sm, fill=YELLOW)
+            d.text((56, y0 + 88), fuente, font=self.f_xs, fill=(255, 255, 255, 170))
+            img.alpha_composite(self.logo, (W - self.logo.width - 50, y0 + 6 + (ALTO_BARRA - 6 - self.logo.height) // 2))
+        else:
+            d.text((40, H - 60), fuente, font=self.f_xs, fill=(255, 255, 255, 170))
         return img.convert("RGB")
 
     def _general(self, escala=1.0, oscuro=0.0):
@@ -399,14 +444,15 @@ class Render:
         img, conv = vista(m, clat, clon, ancho * escala, frac_y)
         return (oscurecer(img, oscuro) if oscuro else img), conv
 
-    def tarjeta(self, d, f, y0=1250):
+    def tarjeta(self, d, f, y0=1230):
         col = color_foco(f)
-        d.rectangle((0, y0, W, 1740), fill=NAVY + (232,))
-        d.rectangle((0, y0, 22, 1740), fill=col)
+        d.rectangle((0, y0, W, H - ALTO_BARRA), fill=NAVY + (232,))
+        d.rectangle((0, y0, 22, H - ALTO_BARRA), fill=col)
         et = etiqueta_foco(f)
-        d.rounded_rectangle((70, y0 + 34, 70 + d.textlength(et, font=self.f_sm) + 50, y0 + 104), 14, fill=col)
-        d.text((95, y0 + 42), et, font=self.f_sm, fill=WHITE)
-        y = texto_centrado(d, y0 + 128, f["calle"].upper(), font(F_BLACK, 78 if len(f["calle"]) > 22 else 90), WHITE)
+        w_et = d.textlength(et, font=self.f_tag)
+        d.rectangle((70, y0 + 34, 70 + w_et + 40, y0 + 34 + self.f_tag.size + 26), fill=col)
+        d.text((90, y0 + 44), et, font=self.f_tag, fill=NAVY if col in (YELLOW, ORANGE) else WHITE)
+        y = texto_centrado(d, y0 + 138, f["calle"].upper(), font(F_BLACK, 78 if len(f["calle"]) > 22 else 90), WHITE)
         sub = " · ".join(x for x in (f"hacia {f['hacia']}" if f.get("hacia") else "", f.get("zona", "")) if x)
         if sub:
             y = texto_centrado(d, y, sub, self.f_sm, YELLOW)
@@ -423,13 +469,9 @@ class Render:
         if s.kind == "intro":
             img, _ = self._general(1.1 - 0.05 * u, 0.55)
             d = ImageDraw.Draw(img, "RGBA")
-            d.text((70, 560), "QPV AL VOLANTE", font=self.f_sm, fill=YELLOW)
-            y = 630
-            for l in ("ASÍ VA EL", "TRÁFICO"):
-                d.text((64, y), l, font=self.f_big, fill=WHITE)
-                y += 150
-            d.rectangle((70, y + 30, 70 + 520, y + 120), fill=RED)
-            d.text((96, y + 40), f"VALLARTA · {s.data['hora']}", font=self.f_sm, fill=WHITE)
+            y = etiqueta_roja(d, 64, 520, "QPV AL VOLANTE | PUERTO VALLARTA", self.f_tag) + 28
+            y = titular(d, 64, y, [("ASÍ VA EL", WHITE), ("TRÁFICO", YELLOW)], font(F_BLACK, 190))
+            d.text((70, y + 20), f"en Vallarta a las {s.data['hora']}", font=font(F_BLACK, 70), fill=WHITE)
         elif s.kind == "mapa":
             img, conv = self._general(1.0 - 0.15 * u)
             d = ImageDraw.Draw(img, "RGBA")
@@ -442,9 +484,9 @@ class Render:
                     trazo(d, [conv(a, b) for a, b in f["linea"]], color_foco(f), min(1, u * 2.2), 12)
                 x, y = conv(f["lat"], f["lon"])
                 pin(d, x, y, color_foco(f), 30, (t * 0.8) % 1, str(k + 1))
-            d.rectangle((0, 140, W, 300), fill=NAVY + (215,))
-            d.text((60, 160), "EN VIVO", font=self.f_sm, fill=RED)
-            d.text((60, 210), "Donde hay más tráfico" if s.data["focos"] else "Tráfico ahora en Vallarta", font=self.f_sm, fill=WHITE)
+            d.rectangle((0, 110, W, 330), fill=NAVY + (215,))
+            etiqueta_roja(d, 56, 140, "EN VIVO", self.f_tag)
+            titular(d, 56, 226, [("DONDE HAY MÁS", WHITE), ("TRÁFICO", YELLOW)] if s.data["focos"] else [("TRÁFICO AHORA EN", WHITE), ("VALLARTA", YELLOW)], font(F_BLACK, 86))
             self._leyenda(d)
         elif s.kind == "foco":
             f = s.data["f"]
@@ -458,7 +500,8 @@ class Render:
         elif s.kind == "fluido":
             img, _ = self._general(0.82, 0.6)
             d = ImageDraw.Draw(img, "RGBA")
-            d.text((70, 420), "TODO FLUYE", font=self.f_big, fill=GREEN)
+            etiqueta_roja(d, 64, 300, "QPV AL VOLANTE | PUERTO VALLARTA", self.f_tag)
+            titular(d, 64, 400, [("TODO", WHITE), ("FLUYE", GREEN)], self.f_big)
             y = 640
             for c in s.data["corr"]:
                 d.ellipse((70, y + 12, 104, y + 46), fill=SEM.get(c["nivel"], GREEN))
@@ -481,14 +524,14 @@ class Render:
                 texto_centrado(d, 820, uu["calle"].upper(), self.f_mid, WHITE)
                 texto_centrado(d, 1060, s.data["hora"], self.f_sm, YELLOW)
             elif s.kind == "urg_mapa":
-                d.rectangle((0, 1380, W, 1740), fill=NAVY + (235,))
-                d.rectangle((0, 1380, 22, 1740), fill=RED)
+                d.rectangle((0, 1380, W, H - ALTO_BARRA), fill=NAVY + (235,))
+                d.rectangle((0, 1380, 22, H - ALTO_BARRA), fill=RED)
                 yy = texto_centrado(d, 1410, uu["calle"].upper(), self.f_mid, WHITE)
                 sub = " · ".join(x for x in (f"a la altura de {uu['cruce']}" if uu.get("cruce") else "", uu.get("zona", "")) if x)
                 if sub:
                     texto_centrado(d, yy + 10, sub, self.f_sm, YELLOW)
             else:
-                d.rectangle((0, 1300, W, 1720), fill=NAVY + (235,))
+                d.rectangle((0, 1300, W, H - ALTO_BARRA), fill=NAVY + (235,))
                 texto_centrado(d, 1340, "PRECAUCIÓN", self.f_mid, YELLOW)
                 texto_centrado(d, 1460, "Busca una ruta alterna", self.f_sm, WHITE)
         else:  # outro
@@ -497,12 +540,13 @@ class Render:
             big = Image.open(os.path.join(A, "logo.png")).convert("RGBA")
             big.thumbnail((520, 520))
             img.paste(big, ((W - big.width) // 2, 420), big)
-            texto_centrado(d, 1060, "¿Ves algo en el camino?", self.f_mid, WHITE)
+            texto_centrado(d, 1060, "¿VES ALGO EN EL CAMINO?", self.f_mid, WHITE)
             texto_centrado(d, 1200, "Repórtalo en quepasavta.com/reporte", self.f_sm, YELLOW)
+            return self.marca(img, t, total, barra=False)
         return self.marca(img, t, total)
 
     def _leyenda(self, d):
-        y = H - 190
+        y = H - ALTO_BARRA - 120
         d.rounded_rectangle((40, y - 20, W - 40, y + 80), 18, fill=NAVY + (215,))
         x = 70
         for txt, col in (("Fluido", GREEN), ("Lento", ORANGE), ("Pesado", RED), ("Accidente", RED)):
@@ -558,7 +602,7 @@ def generar(p: dict, out: str) -> dict:
     else:
         title = f"🚦 ASÍ VA EL TRÁFICO EN VALLARTA · {corta}"
         caption = f"{title}\n\n" + " ".join(s.voice for s in scenes[1:-1]) + \
-            "\n\nTráfico en vivo: quepasavta.com/trafico\n¿Ves algo en el camino? Repórtalo en quepasavta.com/reporte"
+            "\n\n👇 Tráfico en vivo en el primer comentario\n¿Ves algo en el camino? Repórtalo en quepasavta.com/reporte"
         key = f"trafico-{dt.strftime('%Y%m%d-%H')}"
     story = {"key": key, "title": title, "caption": caption, "duracion": round(total, 1), "voz": any(c is not None for c in clips), "tomtom": r.tomtom}
     json.dump(story, open(os.path.join(out, "story.json"), "w"), ensure_ascii=False, indent=2)
