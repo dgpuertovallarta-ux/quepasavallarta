@@ -20,11 +20,11 @@ async function main() {
   if (orden === "publicar") {
     console.log("token de Facebook:", await asegurarTokenDePagina());
     const dir = arg || "out";
-    const story = JSON.parse(await readFile(path.join(dir, "story.json"), "utf8")) as { key: string; caption: string; title: string; liga?: string; comentario?: string };
+    const story = JSON.parse(await readFile(path.join(dir, "story.json"), "utf8")) as { key: string; caption: string; title: string; liga?: string; comentario?: string; formato?: "reel" | "post" };
     if (process.env.HURRICANE_VIDEO_PUBLISH === "false") return console.log("publicación desactivada");
     // 2026-11-07: sube el MP4 directo a Facebook (HostGator bloquea MP4 en la biblioteca de WordPress).
     const video = await readFile(path.join(dir, "video.mp4"));
-    const r = await publishFileToFacebook(story.key, video, story.caption || "", story.title || "");
+    const r = await publishFileToFacebook(story.key, video, story.caption || "", story.title || "", { formato: story.formato });
     console.log(JSON.stringify(r));
     // 2026-12-19: en los reels de tráfico la liga va en el primer comentario.
     // Facebook tarda en procesar el reel: se reintenta unas veces.

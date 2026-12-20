@@ -155,9 +155,11 @@ export async function publishToFacebook(key: string): Promise<{ id: string; kind
   // Texto en español y, debajo, en inglés (2026-10-24).
   const en = row.caption && !esTrafico ? await postEnIngles(row.caption.replace(/\s*Fuente: NHC \(Miami\)\.?\s*$/, "")).catch(() => null) : null;
   const { getPatrocinio, contarPublicacion } = await import("@/lib/business/patrocinios");
-  const pat = await getPatrocinio(esTrafico ? "trafico" : "huracanes").catch(() => null);
+  const pat = esSuelto ? null : await getPatrocinio(esTrafico ? "trafico" : "huracanes").catch(() => null);
   const description = (row.caption || "") + (en ? `\n\nEN: ${en} Source: NHC (Miami).` : "") + (pat ? `\n\nPresentado por ${pat.nombre}.` : "");
   try {
+    // formato "post": video normal en el muro (no reel).
+    if (opts.formato === "post") throw new Error("formato post");
     const start = await graph(`/${pageId}/video_reels`, { upload_phase: "start" });
     const videoId = String(start.video_id);
     const up = await fetch(`https://rupload.facebook.com/video-upload/${GRAPH_API_VERSION}/${videoId}`, {
@@ -195,22 +197,27 @@ export async function publishToFacebook(key: string): Promise<{ id: string; kind
  * video ya no se puede alojar en WordPress. Este camino sube los bytes directo a Facebook
  * (reel por carga binaria; si falla, video normal de la página por multipart).
  */
-export async function publishFileToFacebook(key: string, video: Buffer, caption: string, title: string): Promise<{ id: string; kind: "reel" | "video" }> {
+export async function publishFileToFacebook(key: string, video: Buffer, caption: string, title: string, opts: { formato?: "reel" | "post" } = {}): Promise<{ id: string; kind: "reel" | "video" }> {
   if (video.subarray(4, 8).toString("latin1") !== "ftyp") throw new Error("El archivo no es un MP4 válido.");
   const previo = await getVideo(key).catch(() => null);
   if (previo?.fbVideoId) return { id: previo.fbVideoId, kind: "reel" };
   await upsert(key, { status: "stored", caption: caption.slice(0, 2000), title: title.slice(0, 200), error: null }).catch((e) => console.warn("registro:", (e as Error).message));
   const { pageId, token } = fbConfig();
   const esTrafico = key.startsWith("trafico");
-  const en = caption && !esTrafico ? await postEnIngles(caption.replace(/\s*Fuente: NHC \(Miami\)\.?\s*$/, "")).catch(() => null) : null;
+  // 2026-12-20: los reels sueltos (reels/<carpeta>) ya traen su texto completo:
+  // sin traducción automática, sin "Source: NHC" y sin patrocinio de huracanes.
+  const esSuelto = key.startsWith("reel-") || key.startsWith("post-");
+  const en = caption && !esTrafico && !esSuelto ? await postEnIngles(caption.replace(/\s*Fuente: NHC \(Miami\)\.?\s*$/, "")).catch(() => null) : null;
   const { getPatrocinio, contarPublicacion } = await import("@/lib/business/patrocinios");
-  const pat = await getPatrocinio(esTrafico ? "trafico" : "huracanes").catch(() => null);
+  const pat = esSuelto ? null : await getPatrocinio(esTrafico ? "trafico" : "huracanes").catch(() => null);
   const description = (caption || "") + (en ? `\n\nEN: ${en} Source: NHC (Miami).` : "") + (pat ? `\n\nPresentado por ${pat.nombre}.` : "");
   const marcar = async (id: string, error: string | null) => {
     await upsert(key, { status: "published", fb_video_id: id, error }).catch((e) => console.warn("registro:", (e as Error).message));
     if (pat) await contarPublicacion(pat.id, caption?.split(":")[0] || key).catch(() => undefined);
   };
   try {
+    // formato "post": video normal en el muro (no reel).
+    if (opts.formato === "post") throw new Error("formato post");
     const start = await graph(`/${pageId}/video_reels`, { upload_phase: "start" });
     const videoId = String(start.video_id);
     const up = await fetch(`https://rupload.facebook.com/video-upload/${GRAPH_API_VERSION}/${videoId}`, {
