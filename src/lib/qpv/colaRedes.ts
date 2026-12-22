@@ -310,7 +310,8 @@ async function reabastecer(yaEnCola: Set<string>): Promise<ItemRedes | null> {
     if (!a) return null;
     const fuente = a.sources[0]?.url;
     const oficial = a.imageUrl && (creditoOficial(fuente) || /^(denuncia|reporte) ciudadan[oa]/i.test(a.imageCredit ?? ""));
-    const archivo = oficial ? null : fotoDeArchivo(a.title, "");
+    // 2026-12-21: solo foto real oficial (la postal revisa por su cuenta si QPV_SOLO_FOTO_REAL=0).
+    const archivo = oficial || process.env.QPV_SOLO_FOTO_REAL !== "0" ? null : fotoDeArchivo(a.title, "");
     const { patrocinioParaNota } = await import("../business/patrocinios");
     const pat = await patrocinioParaNota(a.title, a.category);
     const cardUrl = await crearTarjeta({

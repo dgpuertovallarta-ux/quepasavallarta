@@ -299,7 +299,8 @@ export async function generateArticleImage(input: {
   // 2026-12-21: la foto de archivo / del tema solo si la IA la mira y dice que corresponde
   // (salían fotos que no tenían nada que ver). Si ninguna pasa, la nota va sin foto (pleca de color).
   let tema: { url: string; credito: string } | null = null;
-  if (!foto) {
+  // Con QPV_SOLO_FOTO_REAL (por omisión) la nota en el sitio lleva solo la foto real de su fuente.
+  if (!foto && process.env.QPV_SOLO_FOTO_REAL === "0") {
     const lista = [fotoDeArchivo(input.title, input.excerpt), ...(await fotosQueCorresponden(input.title, input.excerpt).catch(() => []))]
       .filter(Boolean)
       .slice(0, 4) as { url: string; credito: string }[];

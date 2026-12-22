@@ -214,6 +214,13 @@ export async function fotosQueCorresponden(titulo: string, resumen = ""): Promis
   return lista.filter(Boolean) as { url: string; credito: string }[];
 }
 
+/** La nota no tiene foto real: no se arma postal (y no sale a Facebook). */
+export class SinFotoReal extends Error {
+  constructor() {
+    super("sin foto real de la nota");
+  }
+}
+
 export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
   const c = clasificar(n.titulo);
   const credOficial = creditoOficial(n.urlFuente) ?? creditoOficial(n.fotoFuente);
@@ -231,6 +238,13 @@ export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
   // 2026-12-19: estilo "portada" (titular corto enorme con parte en amarillo y bajada).
   // QPV_PLANTILLA_NOTAS=impacto vuelve a la postal anterior.
   let plantilla: Plantilla = n.plantilla ?? ((process.env.QPV_PLANTILLA_NOTAS as Plantilla) || "portada");
+  // 2026-12-21 (propietario: "todas las fotos reales, si no se pierde la esencia"):
+  // la postal de una nota SOLO sale con la foto real oficial de la nota. Sin ella no hay
+  // postal y la nota no va a Facebook (se queda en el sitio). QPV_SOLO_FOTO_REAL=0 regresa
+  // a buscar fotos de archivo revisadas por la IA.
+  if ((plantilla === "impacto" || plantilla === "portada") && !foto && process.env.QPV_SOLO_FOTO_REAL !== "0") {
+    throw new SinFotoReal();
+  }
   if ((plantilla === "impacto" || plantilla === "portada") && !foto) {
     // 2026-12-21 (pedido del propietario: "la foto real, no cosas que nada que ver"):
     // 1) (arriba) la foto real de fuente oficial, con su crédito;
@@ -367,6 +381,10 @@ export async function crearTarjeta(n: NotaTarjeta): Promise<string | null> {
     const { url } = await saveImageBlob(png, "image/png");
     return url;
   } catch (err) {
+    if (err instanceof SinFotoReal) {
+      console.log(`[crearTarjeta] sin foto real, no sale a Facebook: ${n.titulo.slice(0, 80)}`);
+      return null;
+    }
     console.error("[crearTarjeta] Falló:", err instanceof Error ? err.message : err);
     return null;
   }
