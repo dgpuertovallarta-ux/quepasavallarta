@@ -23,6 +23,7 @@ import { titularEnIngles } from "./traducir";
 import { llevaIngles } from "../social/publishToSocial";
 import { CATEGORY_IMAGES } from "../photos";
 import { titularPortada, lugarDeLaNota } from "./titularPortada";
+import { fotoCorresponde } from "./fotoCorresponde";
 
 /** Foto de ambiente para la tarjeta sin foto: muy difuminada y oscura (con sharp). */
 export async function fondoDifuminado(url: string): Promise<string | null> {
@@ -231,21 +232,32 @@ export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
   // QPV_PLANTILLA_NOTAS=impacto vuelve a la postal anterior.
   let plantilla: Plantilla = n.plantilla ?? ((process.env.QPV_PLANTILLA_NOTAS as Plantilla) || "portada");
   if ((plantilla === "impacto" || plantilla === "portada") && !foto) {
-    const candidatos = await fotosQueCorresponden(n.titulo, n.resumen ?? "");
+    // 2026-12-21 (pedido del propietario: "la foto real, no cosas que nada que ver"):
+    // 1) (arriba) la foto real de fuente oficial, con su crédito;
+    // 2) foto de archivo / ilustrativa / Wikimedia SOLO si la IA la mira y dice que sí corresponde;
+    // 3) la foto de la nota en el sitio (puede ser de otro medio: 2026-11-02 "solo que tengan foto"),
+    //    si la IA no dice que no; si es de archivo, tiene que decir que sí;
+    // 4) si nada pasa la revisión: postal sin foto (fondo QPV), nunca una foto que confunda.
+    const resumen = n.resumen ?? "";
+    const candidatos = (await fotosQueCorresponden(n.titulo, resumen)).slice(0, 4);
     for (const f of candidatos) {
-      foto = await imagenComoDataUri(f.url);
-      if (foto) {
-        credito = f.credito.replace(/^(Fondo:\s*)?foto de archivo/i, "Foto de archivo");
-        break;
+      const uri = await imagenComoDataUri(f.url);
+      if (!uri) continue;
+      if ((await fotoCorresponde(uri, n.titulo, resumen)) !== true) continue;
+      foto = uri;
+      credito = f.credito.replace(/^(Fondo:\s*)?foto de archivo/i, "Foto de archivo");
+      break;
+    }
+    if (!foto && n.fotoRespaldo) {
+      const real = await imagenComoDataUri(n.fotoRespaldo);
+      const deArchivo = /archivo|ilustrativa|wikimedia|cc by|cc0/i.test(n.creditoRespaldo || "");
+      const veredicto = real ? await fotoCorresponde(real, n.titulo, resumen) : false;
+      if (real && (deArchivo ? veredicto === true : veredicto !== false)) {
+        foto = real;
+        credito = `Foto: ${n.creditoRespaldo || "fuente original"}`;
       }
     }
-    // 2026-11-02 (pedido del propietario: "solo que tengan foto"): si nada corresponde,
-    // la foto de la nota en el sitio, con el crédito del medio.
-    if (!foto && n.fotoRespaldo) {
-      foto = await imagenComoDataUri(n.fotoRespaldo);
-      if (foto) credito = `Foto: ${n.creditoRespaldo || "fuente original"}`;
-    }
-    // Sin ninguna foto: misma postal "impacto" con fondo oscuro liso.
+    // Sin ninguna foto que corresponda: misma postal con fondo oscuro QPV.
   }
   if (!foto && plantilla === "foto") plantilla = "tarjeta";
 

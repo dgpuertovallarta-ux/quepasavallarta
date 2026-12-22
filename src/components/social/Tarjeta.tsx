@@ -103,6 +103,7 @@ const ACENTOS: Record<string, string> = {
   "DENUNCIA CIUDADANA": COLORES.red,
   "REPORTE CIUDADANO": COLORES.red,
   "PUERTO VALLARTA": COLORES.teal,
+  NOTICIAS: COLORES.teal,
 };
 
 function fechaCorta() {
@@ -449,7 +450,7 @@ export function Tarjeta(d: DatosTarjeta) {
         <div style={{ position: "absolute", left: 0, top: 0, width: ANCHO, height: ALTO, display: "flex", backgroundImage: "linear-gradient(180deg, rgba(6,16,32,0.92) 0%, rgba(6,16,32,0.78) 26%, rgba(6,16,32,0.35) 46%, rgba(6,16,32,0) 60%, rgba(6,16,32,0) 78%, rgba(6,16,32,0.55) 100%)" }} />
         <div style={{ position: "absolute", left: 64, right: 64, top: 120, display: "flex", flexDirection: "column", gap: 22 }}>
           <div style={{ display: "flex", alignSelf: "flex-start", background: COLORES.red, color: COLORES.white, fontFamily: F.titular, fontWeight: 700, fontSize: 38, letterSpacing: 1, padding: "8px 18px 6px", boxShadow: "0 4px 14px rgba(0,0,0,0.35)" }}>
-            {d.zona ? `${d.etiqueta} | ${d.zona}` : d.etiqueta}
+            {d.zona && d.zona !== d.etiqueta ? `${d.etiqueta} | ${d.zona}` : d.etiqueta}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", fontFamily: F.titular, fontWeight: 700, fontSize: tam, lineHeight: 0.96, letterSpacing: -1, textShadow: sombra }}>
             {trozos.map((x, i) => (

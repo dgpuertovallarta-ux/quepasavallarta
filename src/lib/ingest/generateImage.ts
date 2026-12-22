@@ -3,7 +3,8 @@ import { saveImageBlob } from "../storage/imageBlobs";
 import { extractOgImage } from "./extractImage";
 import { fotoDeFuente } from "../qpv/fotoFuente";
 import { fotoDeArchivo } from "../qpv/fotoArchivo";
-import { crearTarjeta, fotosQueCorresponden } from "../qpv/tarjetas";
+import { crearTarjeta, fotosQueCorresponden, imagenComoDataUri } from "../qpv/tarjetas";
+import { fotoCorresponde } from "../qpv/fotoCorresponde";
 
 const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image";
 
@@ -295,15 +296,27 @@ export async function generateArticleImage(input: {
   // Foto real de la fuente (oficial o medio, con crédito) — ver lib/qpv/fotoFuente.ts
   // SITIO: foto real de la fuente (oficial o medio, con crédito); si no hay, foto de archivo.
   const foto = await fotoDeFuente(input.sourceUrl, input.sourceName);
-  const archivo = fotoDeArchivo(input.title, input.excerpt);
-  // 2026-11-02: sin foto de la fuente ni de archivo, una que corresponda al tema
-  // (ilustrativa de seguridad, foto propia de Medios o foto del tema) en vez de dejar la nota sin imagen.
-  const tema = foto || archivo ? null : (await fotosQueCorresponden(input.title, input.excerpt).catch(() => []))[0] ?? null;
-  const url = foto?.url ?? archivo?.url ?? tema?.url;
-  const credit = foto?.credito ?? archivo?.credito ?? tema?.credito;
+  // 2026-12-21: la foto de archivo / del tema solo si la IA la mira y dice que corresponde
+  // (salían fotos que no tenían nada que ver). Si ninguna pasa, la nota va sin foto (pleca de color).
+  let tema: { url: string; credito: string } | null = null;
+  if (!foto) {
+    const lista = [fotoDeArchivo(input.title, input.excerpt), ...(await fotosQueCorresponden(input.title, input.excerpt).catch(() => []))]
+      .filter(Boolean)
+      .slice(0, 4) as { url: string; credito: string }[];
+    for (const f of lista) {
+      const uri = await imagenComoDataUri(f.url);
+      if (uri && (await fotoCorresponde(uri, input.title, input.excerpt)) === true) {
+        tema = f;
+        break;
+      }
+    }
+  }
+  const url = foto?.url ?? tema?.url;
+  const credit = foto?.credito ?? tema?.credito;
   // FACEBOOK: nunca la foto de otro medio (se veía que copiábamos a Noticias PV):
   // foto oficial, o si no, la de archivo del lugar/tema. Sin ninguna, no sale a redes.
-  const fotoRedes = foto?.oficial ? { url: foto.url, credito: foto.credito } : archivo ? { url: archivo.url, credito: archivo.credito } : null;
+  // La postal revisa sus propias fotos (lib/qpv/tarjetas.tsx): aquí solo pasa la oficial.
+  const fotoRedes = foto?.oficial ? { url: foto.url, credito: foto.credito } : null;
   // La tarjeta de redes lleva esa misma foto real (ya guardada en el sitio) con su crédito.
   const fotoFuente = fotoRedes?.url;
 
@@ -321,5 +334,5 @@ export async function generateArticleImage(input: {
   });
 
   if (!url && !cardUrl) return null;
-  return { url, cardUrl: cardUrl ?? undefined, fotoRedes: fotoRedes?.url, creditoRedes: fotoRedes?.credito, credit, licenseStatus: foto ? "source_unlicensed" : archivo || tema ? "illustrative_fallback" : undefined, model: "qpv-tarjeta" };
+  return { url, cardUrl: cardUrl ?? undefined, fotoRedes: fotoRedes?.url, creditoRedes: fotoRedes?.credito, credit, licenseStatus: foto ? "source_unlicensed" : tema ? "illustrative_fallback" : undefined, model: "qpv-tarjeta" };
 }

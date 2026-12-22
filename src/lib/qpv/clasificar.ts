@@ -41,7 +41,7 @@ export function clasificar(titulo: string, cuerpo = ""): Clasificacion {
 
   const etiquetas: Record<TipoNota, string> = {
     seguridad: "SEGURIDAD", accidente: "ACCIDENTE", alerta: "PROTECCIÓN CIVIL", trafico: "QPV AL VOLANTE",
-    servicios: "SERVICIOS", gobierno: "GOBIERNO", comunidad: "COMUNIDAD", general: "PUERTO VALLARTA",
+    servicios: "SERVICIOS", gobierno: "GOBIERNO", comunidad: "COMUNIDAD", general: "NOTICIAS",
   };
   const etiqueta = /^denuncia ciudadana/i.test(titulo.trim()) ? "DENUNCIA CIUDADANA" : /^reporte ciudadano/i.test(titulo.trim()) ? "REPORTE CIUDADANO" : etiquetas[tipo];
   return { tipo, ultimaHora, requiereRevision, etiqueta };
