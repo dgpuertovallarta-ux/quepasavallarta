@@ -243,7 +243,17 @@ export async function datosTarjeta(n: NotaTarjeta): Promise<DatosTarjeta> {
   // postal y la nota no va a Facebook (se queda en el sitio). QPV_SOLO_FOTO_REAL=0 regresa
   // a buscar fotos de archivo revisadas por la IA.
   if ((plantilla === "impacto" || plantilla === "portada") && !foto && process.env.QPV_SOLO_FOTO_REAL !== "0") {
-    throw new SinFotoReal();
+    // 2026-12-22 (propietario, opción 1): sin foto oficial, la foto REAL de la nota que trae
+    // el medio original (con su crédito chico en la barra). Nunca de archivo ni ilustrativa.
+    const deArchivo = /archivo|ilustrativa|wikimedia|cc by|cc0|public domain/i.test(n.creditoRespaldo || "") || /wikimedia\.org/i.test(n.fotoRespaldo || "");
+    if (n.fotoRespaldo && !deArchivo) {
+      const real = await imagenComoDataUri(n.fotoRespaldo);
+      if (real && (await fotoCorresponde(real, n.titulo, n.resumen ?? "")) !== false) {
+        foto = real;
+        credito = `Foto: ${n.creditoRespaldo || "fuente original"}`;
+      }
+    }
+    if (!foto) throw new SinFotoReal();
   }
   if ((plantilla === "impacto" || plantilla === "portada") && !foto) {
     // 2026-12-21 (pedido del propietario: "la foto real, no cosas que nada que ver"):
