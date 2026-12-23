@@ -121,6 +121,8 @@ add_action('parse_request', function () {
     $base = trim((string) parse_url(home_url('/'), PHP_URL_PATH), '/');
     if ($base !== '' && strpos($ruta, $base . '/') === 0) $ruta = substr($ruta, strlen($base) + 1);
     if ($ruta !== 'juegos' && strpos($ruta, 'juegos/') !== 0) return;
+    // Nada de /juegos/ pasa por el caché de páginas (el juego y las compras son personales).
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
 
     $partes = explode('/', $ruta);
     $catalogo = qpv_juegos_catalogo();
