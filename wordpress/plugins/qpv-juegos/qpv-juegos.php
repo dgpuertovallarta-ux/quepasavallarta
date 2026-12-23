@@ -61,7 +61,7 @@ function qpv_juegos_llave(string $slug, string $pago): string
 
 function qpv_juegos_llave_valida(string $slug, string $llave): bool
 {
-    if (!preg_match('/^(\d{4,24})\.([a-f0-9]{32})$/', $llave, $m)) return false;
+    if (!preg_match('/^([A-Za-z0-9]{6,64})\.([a-f0-9]{32})$/', $llave, $m)) return false;
     if (in_array($m[1], (array) get_option('qpv_juegos_revocados', []), true)) return false;
     return hash_equals(qpv_juegos_firma($slug, $m[1]), $m[2]);
 }
@@ -196,26 +196,32 @@ function qpv_juegos_comprar(string $slug, array $juego): void
     if (!qpv_juegos_token()) {
         wp_die('La tienda todavía no está conectada a Mercado Pago. Vuelve a intentarlo más tarde.', 'Juegos', ['response' => 503, 'back_link' => true]);
     }
-    $ref = $slug . '|' . wp_generate_password(12, false);
-    $pref = qpv_juegos_mp('POST', '/checkout/preferences', [
-        'items' => [[
-            'id' => $slug, 'title' => $juego['nombre'] . ' (juego para celular)', 'quantity' => 1,
-            'currency_id' => 'MXN', 'unit_price' => (float) $juego['precio'],
+    $correo = sanitize_email(wp_unslash($_REQUEST['correo'] ?? ''));
+    if (!is_email($correo)) {
+        wp_safe_redirect(qpv_juegos_url() . '?falta_correo=1#' . $slug, 302);
+        exit;
+    }
+    $ref = wp_generate_password(20, false);
+    $monto = number_format((float) $juego['precio'], 2, '.', '');
+    $volver = qpv_juegos_url('gracias/') . '?ref=' . $ref;
+    $orden = qpv_juegos_mp('POST', '/v1/orders', [
+        'type' => 'online',
+        'processing_mode' => 'manual',
+        'total_amount' => $monto,
+        'external_reference' => $slug . '-' . $ref,
+        'description' => $juego['nombre'] . ' (juego para celular)',
+        'payer' => ['email' => $correo],
+        'items' => [['title' => $juego['nombre'] . ' (juego para celular)', 'quantity' => 1, 'unit_price' => $monto]],
+        'config' => ['online' => [
+            'success_url' => $volver, 'pending_url' => $volver, 'failure_url' => $volver, 'auto_return' => 'approved',
         ]],
-        'external_reference' => $ref,
-        'back_urls' => [
-            'success' => qpv_juegos_url('gracias/'),
-            'pending' => qpv_juegos_url('gracias/'),
-            'failure' => qpv_juegos_url('gracias/'),
-        ],
-        'auto_return' => 'approved',
-        'statement_descriptor' => 'QUEPASAVTA',
     ]);
-    if (is_wp_error($pref) || empty($pref['init_point'])) {
-        error_log('[qpv-juegos] preferencia: ' . (is_wp_error($pref) ? $pref->get_error_message() : 'sin init_point'));
+    if (is_wp_error($orden) || empty($orden['checkout_url']) || empty($orden['id'])) {
+        error_log('[qpv-juegos] order: ' . (is_wp_error($orden) ? $orden->get_error_message() : 'sin checkout_url'));
         wp_die('No pudimos abrir el pago en este momento. Intenta de nuevo en unos minutos.', 'Juegos', ['response' => 502, 'back_link' => true]);
     }
-    wp_redirect($pref['init_point'], 302);
+    add_option('qpv_jref_' . $ref, ['orden' => (string) $orden['id'], 'juego' => $slug, 'en' => time()], '', 'no');
+    wp_redirect($orden['checkout_url'], 302);
     exit;
 }
 
@@ -223,28 +229,30 @@ function qpv_juegos_comprar(string $slug, array $juego): void
 
 function qpv_juegos_pagina_gracias(array $catalogo): void
 {
-    $pago = isset($_GET['payment_id']) ? preg_replace('/\D/', '', (string) $_GET['payment_id']) : '';
-    if ($pago === '' && isset($_GET['collection_id'])) $pago = preg_replace('/\D/', '', (string) $_GET['collection_id']);
+    $ref = isset($_GET['ref']) ? preg_replace('/[^A-Za-z0-9]/', '', (string) $_GET['ref']) : '';
+    $dato = $ref !== '' ? get_option('qpv_jref_' . $ref) : false;
 
     $estado = 'sin-pago';
     $slug = '';
     $llave = '';
-    if ($pago !== '' && qpv_juegos_token()) {
-        $p = qpv_juegos_mp('GET', '/v1/payments/' . $pago);
-        if (is_wp_error($p)) {
+    $pago = $ref;
+    if (is_array($dato) && qpv_juegos_token()) {
+        $o = qpv_juegos_mp('GET', '/v1/orders/' . rawurlencode($dato['orden']));
+        if (is_wp_error($o)) {
             $estado = 'error';
-            error_log('[qpv-juegos] consulta de pago: ' . $p->get_error_message());
+            error_log('[qpv-juegos] consulta de order: ' . $o->get_error_message());
         } else {
-            $slug = explode('|', (string) ($p['external_reference'] ?? ''))[0];
+            $slug = $dato['juego'];
             $ok = isset($catalogo[$slug])
-                && ($p['currency_id'] ?? '') === 'MXN'
-                && (float) ($p['transaction_amount'] ?? 0) + 0.001 >= (float) $catalogo[$slug]['precio'];
+                && (string) ($o['external_reference'] ?? '') === $slug . '-' . $ref
+                && (float) ($o['total_amount'] ?? 0) + 0.001 >= (float) $catalogo[$slug]['precio'];
+            $st = (string) ($o['status'] ?? '');
             if (!$ok) $estado = 'no-coincide';
-            elseif (($p['status'] ?? '') === 'approved') {
+            elseif ($st === 'processed' && (float) ($o['total_paid_amount'] ?? 0) + 0.001 >= (float) $catalogo[$slug]['precio']) {
                 $estado = 'aprobado';
-                $llave = qpv_juegos_llave($slug, $pago);
+                $llave = qpv_juegos_llave($slug, preg_replace('/[^A-Za-z0-9]/', '', (string) $o['id']));
                 qpv_juegos_guardar_cookie($slug, $llave);
-            } elseif (in_array($p['status'] ?? '', ['pending', 'in_process', 'authorized'], true)) $estado = 'pendiente';
+            } elseif (in_array($st, ['created', 'processing', 'action_required'], true)) $estado = 'pendiente';
             else $estado = 'rechazado';
         }
     }
@@ -262,7 +270,7 @@ function qpv_juegos_pagina_gracias(array $catalogo): void
             echo '<li><strong>iPhone (Safari):</strong> abre el juego, toca <em>Compartir</em> y luego <em>Agregar a inicio</em>.</li></ul>';
             echo '<p style="font-size:13.5px;color:var(--text-muted)">Tu enlace: <a href="' . esc_url($enlace) . '">' . esc_html($enlace) . '</a></p></div>';
         } elseif ($estado === 'pendiente') {
-            $volver = qpv_juegos_url('gracias/') . '?payment_id=' . rawurlencode($pago);
+            $volver = qpv_juegos_url('gracias/') . '?ref=' . rawurlencode($pago);
             echo '<h1>Tu pago está en proceso</h1><p class="article-dek">Si pagaste en OXXO o por transferencia, puede tardar unas horas en acreditarse. Guarda este enlace y ábrelo cuando Mercado Pago te avise que se acreditó:</p>';
             echo '<p><a class="btn btn-primary" href="' . esc_url($volver) . '">Revisar mi pago</a></p></div>';
         } elseif ($estado === 'rechazado') {
@@ -282,6 +290,7 @@ function qpv_juegos_pagina_catalogo(array $catalogo): void
     qpv_juegos_layout('Juegos', function () use ($catalogo) {
         echo '<div class="article-head"><span class="chip chip-sponsor">Nuevo</span><h1>Juegos de Qué Pasa Vallarta</h1>';
         echo '<p class="article-dek">Juegos hechos en Vallarta para tu celular. Los compras una vez, los instalas y se juegan sin internet.</p></div>';
+        if (!empty($_GET['falta_correo'])) echo '<p class="panel" role="alert" style="max-width:720px">Escribe tu correo para continuar con el pago.</p>';
         echo '<div class="grid grid-4" style="margin-bottom:30px">';
         foreach ($catalogo as $slug => $j) {
             $icono = qpv_juegos_url($slug . '/icon-512.png');
@@ -289,7 +298,9 @@ function qpv_juegos_pagina_catalogo(array $catalogo): void
             echo '<img src="' . esc_url($icono) . '" alt="" width="512" height="512" style="width:100%;height:auto;border-radius:18px;background:' . esc_attr($j['color']) . '">';
             echo '<h3 style="margin:0;font-size:18px">' . esc_html($j['nombre']) . '</h3>';
             echo '<p style="font-size:13.5px;color:var(--text-muted);margin:0">' . esc_html($j['desc']) . '</p>';
-            echo '<a class="btn btn-primary" rel="nofollow" href="' . esc_url(qpv_juegos_url('comprar/' . $slug . '/')) . '">Comprar · $' . esc_html(number_format((float) $j['precio'], 0)) . ' MXN</a>';
+            echo '<form method="post" action="' . esc_url(qpv_juegos_url('comprar/' . $slug . '/')) . '" style="display:flex;flex-direction:column;gap:8px;margin:0">';
+            echo '<label style="font-size:13px">Tu correo (para tu recibo)<input type="email" name="correo" required maxlength="120" autocomplete="email" class="search-input-lg" style="width:100%;margin-top:4px"></label>';
+            echo '<button class="btn btn-primary" type="submit">Comprar · $' . esc_html(number_format((float) $j['precio'], 0)) . ' MXN</button></form>';
             echo '<span style="font-size:12px;color:var(--text-muted)">Pago seguro con Mercado Pago: tarjeta, OXXO o transferencia.</span>';
             echo '</div>';
         }
@@ -347,7 +358,7 @@ function qpv_juegos_ajustes(): void
             if ($v > 0) $precios[$slug] = $v;
         }
         update_option('qpv_juegos_precios', $precios, false);
-        $rev = array_filter(array_map(fn($x) => preg_replace('/\D/', '', $x), explode(',', (string) ($_POST['revocados'] ?? ''))));
+        $rev = array_filter(array_map(fn($x) => preg_replace('/[^A-Za-z0-9]/', '', $x), explode(',', (string) ($_POST['revocados'] ?? ''))));
         update_option('qpv_juegos_revocados', array_values($rev), false);
         echo '<div class="notice notice-success"><p>Guardado.</p></div>';
         $catalogo = qpv_juegos_catalogo();
@@ -360,13 +371,13 @@ function qpv_juegos_ajustes(): void
 <table class="form-table">
 <tr><th>Access Token de Mercado Pago</th><td>
 <input type="password" name="mp_token" class="regular-text" autocomplete="off" placeholder="<?= $hay ? 'Ya guardado (escribe uno nuevo para cambiarlo)' : 'APP_USR-…' ?>">
-<p class="description">Mercado Pago → Tus integraciones → tu aplicación → Credenciales → Producción → <strong>Access Token</strong> (el de producción; el de prueba no cobra de verdad).
+<p class="description">Mercado Pago → Tus integraciones → tu aplicación → (tipo de API: Orders) → Credenciales → Producción → <strong>Access Token</strong> (el de producción; el de prueba no cobra de verdad).
 <?= $hay ? ' Conectado.' : ' <strong>Sin conectar: la tienda no puede cobrar.</strong>' ?></p></td></tr>
 <?php foreach ($catalogo as $slug => $j): ?>
 <tr><th>Precio de «<?= esc_html($j['nombre']) ?>» (MXN)</th><td><input type="number" min="1" step="1" name="precio_<?= esc_attr($slug) ?>" value="<?= esc_attr((string) $j['precio']) ?>"></td></tr>
 <?php endforeach; ?>
 <tr><th>Pagos bloqueados</th><td><input type="text" name="revocados" class="regular-text" value="<?= esc_attr(implode(',', (array) get_option('qpv_juegos_revocados', []))) ?>">
-<p class="description">Números de operación de Mercado Pago separados por coma (por ejemplo, si devolviste el dinero). Su enlace deja de abrir el juego.</p></td></tr>
+<p class="description">Números de orden de Mercado Pago (empiezan con ORD) separados por coma (por ejemplo, si devolviste el dinero). Su enlace deja de abrir el juego.</p></td></tr>
 </table>
 <p><button class="button button-primary" name="qpv_juegos_guardar" value="1">Guardar</button></p>
 </form></div>
