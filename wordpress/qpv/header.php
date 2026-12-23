@@ -7,12 +7,12 @@ if (!$primarias) $primarias = ['gobierno', 'comunidad'];
 $nav = array_merge(
     [['/proteccion-civil/', 'Protección Civil', true], ['/reporte/', 'Reporte Ciudadano', true], ['/trafico/', 'Tráfico', false]],
     array_map(fn($s) => ["/categoria/$s/", qpv_categoria_nombre($s), false], $primarias),
-    [['/explica/', 'Explica', false]]
+    [['/explica/', 'Explica', false], ['/juegos/', 'Juegos', false]]
 );
 $ruta = '/' . trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), '/') . '/';
 $secciones = [['/', 'Inicio'], ['/proteccion-civil/', 'Protección Civil'], ['/trafico/', 'QPV al Volante'], ['/reporte/', 'Reporte Ciudadano'],
     ['/ahora/', 'Vallarta Ahora'], ['/explica/', 'Vallarta Explica'], ['/agenda/', 'Vive Vallarta'], ['/guia/', 'Vallarta Guía'],
-    ['/mi-vallarta/', 'Mi Vallarta'], ['/pregunta/', 'Pregúntale a Vallarta']];
+    ['/mi-vallarta/', 'Mi Vallarta'], ['/pregunta/', 'Pregúntale a Vallarta'], ['/juegos/', 'Juegos']];
 $cats = array_filter(QPV_CATEGORIAS, fn($n, $s) => $s === 'ultima-hora' || !$activas || in_array($s, $activas, true), ARRAY_FILTER_USE_BOTH);
 $logo = qpv_asset('brand/logo-transparent.png');
 $hoy = qpv_hoy('j \d\e F \d\e Y');
