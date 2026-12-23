@@ -39,6 +39,15 @@ function qpv_juegos_catalogo(): array
             'demo' => 25,
             'capturas' => ['captura-1.jpg', 'captura-2.jpg', 'captura-3.jpg'],
         ],
+        'abduccion' => [
+            'nombre' => 'Abducción Vallarta',
+            'corto' => 'Abducción',
+            'desc' => 'Eres un extraterrestre en su ovni: usa el rayo para llevarte a los políticos de cinco barrios del puerto sin tocar a los vecinos, y esquiva cohetes y chanclas.',
+            'precio' => 29,
+            'color' => '#0a0628',
+            'demo' => 25,
+            'capturas' => ['captura-1.jpg', 'captura-2.jpg', 'captura-3.jpg'],
+        ],
     ];
     foreach ($juegos as $slug => &$j) {
         if (!empty($precios[$slug]) && (float) $precios[$slug] > 0) $j['precio'] = (float) $precios[$slug];
