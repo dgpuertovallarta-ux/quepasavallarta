@@ -30,6 +30,13 @@ function qpv_juegos_catalogo(): array
             'precio' => 29,
             'color' => '#0d3b52',
         ],
+        'baches' => [
+            'nombre' => 'Bache Wars Vallarta',
+            'corto' => 'Bache Wars',
+            'desc' => 'Recorre en scooter el Malecón, la Zona Romántica, el Centro, El Pitillal y la Marina. Esquiva baches, conos y la obra eterna mientras los camiones de campaña te avientan promesas.',
+            'precio' => 29,
+            'color' => '#1b2a4a',
+        ],
     ];
     foreach ($juegos as $slug => &$j) {
         if (!empty($precios[$slug]) && (float) $precios[$slug] > 0) $j['precio'] = (float) $precios[$slug];
