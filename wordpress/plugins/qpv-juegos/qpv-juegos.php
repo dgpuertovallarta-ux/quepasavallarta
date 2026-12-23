@@ -36,6 +36,8 @@ function qpv_juegos_catalogo(): array
             'desc' => 'Recorre en scooter el Malecón, la Zona Romántica, el Centro, El Pitillal y la Marina. Esquiva baches, conos y la obra eterna mientras los camiones de campaña te avientan promesas.',
             'precio' => 29,
             'color' => '#1b2a4a',
+            'demo' => 25,
+            'capturas' => ['captura-1.jpg', 'captura-2.jpg', 'captura-3.jpg'],
         ],
     ];
     foreach ($juegos as $slug => &$j) {
@@ -155,6 +157,25 @@ function qpv_juegos_servir(string $slug, array $juego, string $archivo): void
 {
     $archivo = $archivo === '' ? 'index.html' : $archivo;
     $publicos = ['sw.js' => 'application/javascript', 'icon-180.png' => 'image/png', 'icon-192.png' => 'image/png', 'icon-512.png' => 'image/png'];
+    foreach ((array) ($juego['capturas'] ?? []) as $cap) $publicos[$cap] = 'image/jpeg';
+
+    // Demo gratis: el juego completo, pero se corta a los N segundos y manda a comprar.
+    if ($archivo === 'demo' || $archivo === 'demo/') {
+        if (empty($juego['demo'])) { status_header(404); exit; }
+        $html = (string) file_get_contents(qpv_juegos_dir($slug) . 'index.html');
+        $html = preg_replace('#<link rel="manifest"[^>]*>#', '', $html);
+        $html = str_replace('<title>', '<base href="' . esc_url(qpv_juegos_url($slug . '/')) . '"><title>', $html);
+        $cfg = '<script>window.QPV_DEMO=' . wp_json_encode([
+            'seg' => (int) $juego['demo'],
+            'precio' => number_format((float) $juego['precio'], 0),
+            'comprar' => qpv_juegos_url() . '#' . $slug,
+        ]) . ';</script>';
+        $html = preg_replace('#<script>#', $cfg . '<script>', $html, 1);
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: public, max-age=600');
+        echo $html;
+        exit;
+    }
 
     if ($archivo === 'manifest.json') {
         $llave = qpv_juegos_llave_de_la_visita($slug);
@@ -304,12 +325,19 @@ function qpv_juegos_pagina_catalogo(array $catalogo): void
         foreach ($catalogo as $slug => $j) {
             $icono = qpv_juegos_url($slug . '/icon-512.png');
             echo '<div class="panel" id="' . esc_attr($slug) . '" style="display:flex;flex-direction:column;gap:10px">';
-            echo '<img src="' . esc_url($icono) . '" alt="" width="512" height="512" style="width:100%;height:auto;border-radius:18px;background:' . esc_attr($j['color']) . '">';
+            if (!empty($j['capturas'])) {
+                echo '<div style="display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory">';
+                foreach ($j['capturas'] as $n => $cap) echo '<img src="' . esc_url(qpv_juegos_url($slug . '/' . $cap)) . '" alt="Captura ' . ($n + 1) . ' de ' . esc_attr($j['nombre']) . '" loading="lazy" width="540" height="960" style="width:62%;flex:none;height:auto;border-radius:14px;scroll-snap-align:start">';
+                echo '</div>';
+            } else {
+                echo '<img src="' . esc_url($icono) . '" alt="" width="512" height="512" style="width:100%;height:auto;border-radius:18px;background:' . esc_attr($j['color']) . '">';
+            }
             echo '<h3 style="margin:0;font-size:18px">' . esc_html($j['nombre']) . '</h3>';
             echo '<p style="font-size:13.5px;color:var(--text-muted);margin:0">' . esc_html($j['desc']) . '</p>';
             echo '<form method="post" action="' . esc_url(qpv_juegos_url('comprar/' . $slug . '/')) . '" style="display:flex;flex-direction:column;gap:8px;margin:0">';
             echo '<label style="font-size:13px">Tu correo (para tu recibo)<input type="email" name="correo" required maxlength="120" autocomplete="email" class="search-input-lg" style="width:100%;margin-top:4px"></label>';
             echo '<button class="btn btn-primary" type="submit">Comprar · $' . esc_html(number_format((float) $j['precio'], 0)) . ' MXN</button></form>';
+            if (!empty($j['demo'])) echo '<a class="btn" href="' . esc_url(qpv_juegos_url($slug . '/demo/')) . '" style="text-align:center">▶ Probar gratis (' . (int) $j['demo'] . ' segundos)</a>';
             echo '<span style="font-size:12px;color:var(--text-muted)">Pago seguro con Mercado Pago: tarjeta, OXXO o transferencia.</span>';
             echo '</div>';
         }
