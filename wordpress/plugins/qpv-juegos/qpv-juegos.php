@@ -353,7 +353,6 @@ function qpv_juegos_ajustes(): void
         $catalogo = qpv_juegos_catalogo();
     }
     $hay = qpv_juegos_token() !== '';
-    $prueba = $hay && strpos(qpv_juegos_token(), 'TEST-') === 0;
     ?>
 <div class="wrap"><h1>Juegos QPV</h1>
 <p>Tienda: <a href="<?= esc_url(qpv_juegos_url()) ?>" target="_blank"><?= esc_html(qpv_juegos_url()) ?></a></p>
@@ -361,8 +360,8 @@ function qpv_juegos_ajustes(): void
 <table class="form-table">
 <tr><th>Access Token de Mercado Pago</th><td>
 <input type="password" name="mp_token" class="regular-text" autocomplete="off" placeholder="<?= $hay ? 'Ya guardado (escribe uno nuevo para cambiarlo)' : 'APP_USR-…' ?>">
-<p class="description">Mercado Pago → Tus integraciones → tu aplicación → Credenciales de producción → <strong>Access Token</strong>.
-<?= $hay ? ($prueba ? ' <strong>Ahora tienes uno de PRUEBA (no cobra de verdad).</strong>' : ' Conectado.') : ' <strong>Sin conectar: la tienda no puede cobrar.</strong>' ?></p></td></tr>
+<p class="description">Mercado Pago → Tus integraciones → tu aplicación → Credenciales → Producción → <strong>Access Token</strong> (el de producción; el de prueba no cobra de verdad).
+<?= $hay ? ' Conectado.' : ' <strong>Sin conectar: la tienda no puede cobrar.</strong>' ?></p></td></tr>
 <?php foreach ($catalogo as $slug => $j): ?>
 <tr><th>Precio de «<?= esc_html($j['nombre']) ?>» (MXN)</th><td><input type="number" min="1" step="1" name="precio_<?= esc_attr($slug) ?>" value="<?= esc_attr((string) $j['precio']) ?>"></td></tr>
 <?php endforeach; ?>
