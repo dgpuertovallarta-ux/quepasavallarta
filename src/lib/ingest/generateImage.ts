@@ -289,13 +289,26 @@ export async function generateArticleImage(input: {
   categorySlug: string;
   sourceUrl?: string;
   sourceName?: string;
+  /** Todas las fuentes de la historia (2026-12-23): se busca la foto en cada una. */
+  fuentes?: { url: string; nombre?: string }[];
   patrocinio?: { nombre: string; logo: string } | null;
 }): Promise<GeneratedImage | null> {
   if (isImageAiConfigured()) return generateAiImage(input);
 
   // Foto real de la fuente (oficial o medio, con crédito) — ver lib/qpv/fotoFuente.ts
   // SITIO: foto real de la fuente (oficial o medio, con crédito); si no hay, foto de archivo.
-  const foto = await fotoDeFuente(input.sourceUrl, input.sourceName);
+  // 2026-12-23: la primera fuente suele ser un link de Google Noticias (no se le puede
+  // sacar la foto). Se prueban TODAS las fuentes, primero las ligas directas a los medios.
+  const lista = [{ url: input.sourceUrl ?? "", nombre: input.sourceName }, ...(input.fuentes ?? [])]
+    .filter((f) => f.url)
+    .filter((f, i, a) => a.findIndex((g) => g.url === f.url) === i)
+    .sort((a, b) => Number(/news\.google\./.test(a.url)) - Number(/news\.google\./.test(b.url)));
+  let foto: Awaited<ReturnType<typeof fotoDeFuente>> = null;
+  for (const f of lista.slice(0, 4)) {
+    if (/news\.google\./.test(f.url)) continue;
+    foto = await fotoDeFuente(f.url, (f.nombre || "").replace(/\s*\(v[ií]a Google Noticias\)/i, ""));
+    if (foto) break;
+  }
   // 2026-12-21: la foto de archivo / del tema solo si la IA la mira y dice que corresponde
   // (salían fotos que no tenían nada que ver). Si ninguna pasa, la nota va sin foto (pleca de color).
   let tema: { url: string; credito: string } | null = null;

@@ -237,6 +237,7 @@ export async function runAutoPublish(stories: Story[], options: AutoPublishOptio
         categorySlug: primarySource.categoryGuess,
         sourceUrl: primarySource.link,
         sourceName: primarySource.sourceName,
+        fuentes: story.items.map((it) => ({ url: it.link, nombre: it.sourceName })),
       });
 
       // Express: positiva o neutral → directo al sitio; si trae señales de crítica → siempre a Reportes.
